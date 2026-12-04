@@ -6,6 +6,14 @@
 [![CI](https://github.com/4KAForever11/gh-proxy-next/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
 [![Deploy](https://github.com/4KAForever11/gh-proxy-next/actions/workflows/deploy.yml/badge.svg)](../../actions/workflows/deploy.yml)
 
+**在线示例**：<https://gh-proxy.gdpicp.top> —— 把 GitHub 链接拼在它后面就能试：
+
+```
+https://gh-proxy.gdpicp.top/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip
+```
+
+公开实例，仅供试用与验证效果：不保证长期可用、不保证带宽，也随时可能限流。日常使用请照下面的方式部署一个自己的。
+
 把 GitHub 的下载链接前面拼上你的 Worker 域名即可：
 
 ```
