@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gh-proxy-next",
+  "main": "src/index.js",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+  "vars": {
+    "PREFIX": "/",
+    "VERSION": "2.0.0",
+    "COMMIT": "",
+    "WHITELIST": "",
+    "UPSTREAM_TIMEOUT_MS": "0",
+    "MAX_REDIRECTS": "8"
+  }
+}

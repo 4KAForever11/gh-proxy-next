@@ -1,0 +1,48 @@
+name: 功能建议
+description: 新的链接形态、配置项或页面改进
+title: '[feat] '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        提醒：本项目的域名白名单是**刻意收窄**的，只放行 GitHub 自有域名。「支持 GitLab / 任意站点」这类需求不会合并，请 fork 后自行修改 `src/router.js` 的 `ALLOWED_HOSTS`。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你遇到的问题
+      description: 描述场景，不要先给方案
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 你希望的解决方式
+      description: 如果涉及新链接形态，请给出一个真实链接样例
+    validations:
+      required: false
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: 影响范围
+      options:
+        链接解析（router.js）
+        上游行为（proxy.js）
+        页面 / 交互（pages.js）
+        配置 / 部署
+        文档
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 确认
+      options:
+        - label: 我确认这个需求不违反「只代理 GitHub 域名」的安全设计
+          required: true
+        - label: 我搜索过现有 issue，没有重复
+          required: true

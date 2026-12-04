@@ -1,0 +1,210 @@
+# gh-proxy-next
+
+> GitHub 文件 / Release / 仓库加速代理，跑在 Cloudflare Workers 上。
+> 这是 [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) 的现代化重写版：ES Module、零依赖、只放行 GitHub 自家的域名、带测试与 CI。
+
+[![CI](https://github.com/OWNER/gh-proxy-next/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![Deploy](https://github.com/OWNER/gh-proxy-next/actions/workflows/deploy.yml/badge.svg)](../../actions/workflows/deploy.yml)
+
+把 GitHub 的下载链接前面拼上你的 Worker 域名即可：
+
+```
+https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip
+```
+
+---
+
+## 为什么会有这个项目
+
+原版 `hunshcn/gh-proxy` 已经很久没有更新，几个实际问题在 2024 年之后陆续暴露：
+
+| 现象 | 原因 |
+| --- | --- |
+| 输入仓库主页 / releases 页面后点下载，返回 `Not Found` | 原版对无法识别的路径会回落到 `https://hunshcn.github.io/gh-proxy/` + 路径，而这个静态站点现在返回 404，用户看到的就是一句 `Not Found` |
+| 部分链接 403 | 原版把浏览器的请求头整包转发给 GitHub，包含 `cookie`、`accept-encoding` 等 |
+| `jsDelivr` 加速开关形同虚设 | jsDelivr 有 20MB 体积上限，且不支持 release 资产，加速后反而更容易 404 |
+| 无法区分「网页」和「文件」 | 缺少明确的错误提示，用户不知道是自己贴错了链接 |
+
+`gh-proxy-next` 针对这些点重写：明确的错误页、严格的域名白名单、重定向在服务端完成、流式转发不占内存、`git clone` 可用、带单元测试和 GitHub Actions。
+
+## 支持的链接
+
+| 你贴的链接 | 实际代理到 |
+| --- | --- |
+| `github.com/o/r/releases/download/tag/file` | `github.com` → 跟随 302 到 `release-assets.githubusercontent.com` |
+| `github.com/o/r/releases/latest/download/file` | 同上，自动取最新 release |
+| `github.com/o/r/archive/refs/heads/main.zip` | `codeload.github.com` |
+| `github.com/o/r/archive/main.tar.gz` | 同上 |
+| `github.com/o/r/blob/main/path/file` | `raw.githubusercontent.com/o/r/main/path/file` |
+| `github.com/o/r/raw/main/path/file` | 同上 |
+| `raw.githubusercontent.com/o/r/main/path/file` | 原样转发（支持 `Range` 断点续传） |
+| `gist.github.com/user/id/raw/file` | `gist.githubusercontent.com` |
+| `gist.githubusercontent.com/...` | 原样转发 |
+| `github.com/o/r.git` （`git clone` / `git fetch`） | `info/refs` + `git-upload-pack`，支持私有仓库 token |
+
+不支持：仓库网页、issues、PR 页面（会返回一张说明页而不是 `Not Found`）；`git push`（只读代理）。
+
+## 快速部署
+
+### 方式一：Wrangler（推荐）
+
+```bash
+git clone https://github.com/OWNER/gh-proxy-next.git
+cd gh-proxy-next
+npm install
+npx wrangler login      # 或者设置 CLOUDFLARE_API_TOKEN
+npm run deploy
+```
+
+部署完成后 Wrangler 会打印形如 `https://gh-proxy-next.<account>.workers.dev` 的地址。
+
+### 方式二：Cloudflare 控制台
+
+1. 打开 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create** → **Start with Hello World!**
+2. 把 `src/` 下的四个文件粘进在线编辑器（或直接用 **Upload** 上传 `npm run check` 生成的 `dist/index.js`）
+3. 在 **Settings → Variables** 里按需添加下面的环境变量
+4. **Deploy**
+
+### 绑定自定义域名
+
+**Settings → Domains & Routes → Add custom domain**，填 `gh.example.com` 即可。绑了自定义域名之后，建议把 `PREFIX` 也设置成子路径（例如 `/gh/`），避免和站点其它路由冲突。
+
+## 配置
+
+所有配置都是 Worker 环境变量（`wrangler.jsonc` 的 `vars`，或控制台里的 Variables）。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PREFIX` | `/` | 挂载路径。设为 `/gh/` 后，链接是 `https://域名/gh/https://github.com/...` |
+| `WHITELIST` | 空 | 逗号分隔的仓库路径白名单，命中任意一项才放行，例如 `/owner/repo/, /owner2/` |
+| `UPSTREAM_TIMEOUT_MS` | `0` | 上游超时（毫秒），`0` 表示不限制，避免大文件下载被中途掐断 |
+| `MAX_REDIRECTS` | `8` | 最多跟随多少次重定向（1–20） |
+| `VERSION` | `2.0.0` | 只用于 `/healthz` 和页面页脚展示 |
+| `COMMIT` | 空 | 同上，CI 部署时会写入提交 SHA 的前 7 位 |
+
+白名单示例：
+
+```jsonc
+// wrangler.jsonc
+"vars": {
+  "WHITELIST": "/cloudflare/workerd/, /microsoft/vscode/"
+}
+```
+
+不在白名单里的仓库会返回 `403`，并给出说明页。
+
+## 使用
+
+### 下载 release / 源码包
+
+```bash
+# Windows
+curl -L -O "https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip"
+
+# Linux / macOS
+curl -L -o app.tar.gz "https://你的域名/https://github.com/o/r/archive/refs/tags/v1.0.0.tar.gz"
+```
+
+`curl -C -` 断点续传、浏览器的多线程下载器（Range 请求）都能用，代理会透传 `Range` / `If-Range` / `ETag`。
+
+### git clone
+
+```bash
+git clone https://你的域名/https://github.com/octocat/Hello-World.git
+```
+
+私有仓库把 token 放在**代理域名之前**（Basic Auth）：
+
+```bash
+git clone https://<TOKEN>@你的域名/https://github.com/owner/private-repo.git
+```
+
+代理只会对 git 请求转发 `Authorization`；普通下载请求里的凭据一律丢弃。
+
+### 健康检查
+
+```bash
+curl https://你的域名/healthz
+# {"ok":true,"name":"gh-proxy-next","version":"2.0.0","commit":null,"prefix":"/","time":"..."}
+```
+
+## 开发
+
+```bash
+npm install
+npm test          # node:test，45 个用例，全部使用 mock fetch，不访问网络
+npm run check     # wrangler deploy --dry-run，检查打包体积与配置
+npx wrangler dev  # 本地跑起来，默认 http://127.0.0.1:8787
+```
+
+目录结构：
+
+```
+src/
+  index.js    Worker 入口，导出 { fetch }
+  app.js      路由：落地页 / healthz / 代理分发 / 错误页
+  router.js   URL 解析与域名白名单（唯一的 SSRF 边界）
+  proxy.js    上游请求、重定向跟随、头过滤、流式回传
+  pages.js    HTML/CSS 模板（落地页、错误页）
+test/
+  router.test.js  链接形态解析
+  proxy.test.js   上游行为（重定向、鉴权、Range、重试）
+  app.test.js     路由与状态码
+```
+
+改动代理行为时，请同时补 `test/` 里的用例：`router.js` 的解析规则是整个项目的安全边界。
+
+### 本地验证清单
+
+1. `npm test` 全绿；
+2. `npm run check` 打包成功；
+3. `wrangler dev` 后依次试：落地页、`/healthz`、`archive` 下载、`raw` 文件、`Range` 请求、`git clone`；
+4. 部署后把 `https://你的域名/healthz` 的 `version` 与提交对应上。
+
+## 安全说明
+
+- **只放行 GitHub 自有域名**（`github.com`、`codeload.github.com`、`raw.githubusercontent.com`、`gist*`、`release-assets.githubusercontent.com`、`objects.githubusercontent.com` 等），不是通用反向代理，不会变成 SSRF 跳板；
+- 重定向在服务端跟随，每一跳都会重新校验域名，跳到白名单外的地址直接中止；
+- 不回传 `set-cookie`、`content-security-policy`、`strict-transport-security` 等对代理源站无意义的响应头；
+- 不转发 `cookie`、`cf-*`、`x-forwarded-*`；`authorization` 只对 git 请求透传；
+- 请求体以流的形式转发，`git clone` 不会被整包读进内存。
+
+## 和原版的差异
+
+| | 原版 | gh-proxy-next |
+| --- | --- | --- |
+| 代码形态 | Service Worker 风格 `addEventListener` | ES Module `export default { fetch }` |
+| 依赖 | 需要打包工具 | 零依赖，`src/` 直接部署 |
+| 无法识别的链接 | 回落到静态站，返回裸 `Not Found` | 带说明的错误页，列出支持的链接形态 |
+| 域名白名单 | 无（可被当作开放代理） | 仅 GitHub 域名 + 每跳校验 |
+| jsDelivr | 有开关 | 移除（体积上限 / release 不支持，容易 404） |
+| 请求头 | 全量转发 | 白名单转发 |
+| 重定向 | 递归 `proxy()` | 服务端跟随 + 跳数上限 + 断连重试 |
+| 测试 / CI | 无 | `node:test` 45 用例 + GitHub Actions |
+| 落地页 | 单行输入框 | 校验、示例、健康状态、深浅色、中英切换 |
+
+原版的链接格式完全兼容：`https://域名/https://github.com/...`、`https://域名/?q=https://github.com/...`（会自动 301 到新格式）都还能用。
+
+## 常见问题
+
+**Q：部署后打开域名是一张英文/中文说明页，不是 404，正常吗？**
+正常，那是落地页。把 GitHub 链接粘进去，或者在地址栏里按 `https://域名/https://github.com/...` 拼接。
+
+**Q：为什么仓库主页返回 400？**
+仓库主页是 HTML 网页，不是文件，代理没有可下载的字节流。请贴 release 资产、archive、raw 或 blob 链接。
+
+**Q：下载速度慢？**
+Worker 只做转发，速度取决于 Cloudflare 到 GitHub CDN 的链路。本地实测过同一台机器直连 `release-assets.githubusercontent.com` 与走代理速度一致，差别在链路而不在代理。
+
+**Q：能代理 GitLab / Gitee 吗？**
+不能。白名单是硬编码的 GitHub 域名，这是故意的安全设计。需要别的站点请 fork 后改 `src/router.js` 的 `ALLOWED_HOSTS`。
+
+**Q：免费额度够用吗？**
+Workers 免费版每天 10 万次请求，单次响应体不占 Worker CPU（流式转发），个人和小团队日常用足够。
+
+## 致谢与许可
+
+- 原始项目：[hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy)（MIT），本项目的链接格式与思路来源于它；
+- 本项目：[MIT](./LICENSE)，版权归 2020 hunshcn 与 2026 gh-proxy-next contributors。
+
+如果这个项目帮你省了时间，去给原版点个 star 吧。

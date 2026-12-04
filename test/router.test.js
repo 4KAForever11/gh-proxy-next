@@ -1,0 +1,153 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { extractRawTarget, parseTarget, isAllowedHost } from '../src/router.js';
+
+test('release asset URLs pass through unchanged', () => {
+  const result = parseTarget('https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.mode, 'asset');
+  assert.equal(
+    result.target.href,
+    'https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip',
+  );
+});
+
+test('latest release download is recognised', () => {
+  const result = parseTarget('https://github.com/owner/repo/releases/latest/download/app.zip');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.mode, 'asset');
+});
+
+test('scheme-less input and collapsed slashes are accepted', () => {
+  for (const input of [
+    'github.com/owner/repo/archive/refs/heads/main.zip',
+    'https:/github.com/owner/repo/archive/refs/heads/main.zip',
+    '/github.com/owner/repo/archive/refs/heads/main.zip',
+  ]) {
+    const result = parseTarget(input);
+    assert.equal(result.ok, true, input);
+    assert.equal(result.target.mode, 'archive', input);
+  }
+});
+
+test('blob links are rewritten to raw.githubusercontent.com', () => {
+  const result = parseTarget('https://github.com/owner/repo/blob/main/docs/read%20me.md');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.mode, 'raw');
+  assert.equal(result.target.host, 'raw.githubusercontent.com');
+  assert.equal(result.target.href, 'https://raw.githubusercontent.com/owner/repo/main/docs/read%20me.md');
+});
+
+test('an owner literally named blob is not rewritten in the wrong place', () => {
+  const result = parseTarget('https://github.com/blob/repo/blob/main/file.txt');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.href, 'https://raw.githubusercontent.com/blob/repo/main/file.txt');
+});
+
+test('github.com/raw links are rewritten to the raw host', () => {
+  const result = parseTarget('https://github.com/owner/repo/raw/v1.0.0/file.bin');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.href, 'https://raw.githubusercontent.com/owner/repo/v1.0.0/file.bin');
+});
+
+test('raw.githubusercontent.com links are accepted', () => {
+  const result = parseTarget('https://raw.githubusercontent.com/owner/repo/main/README.md');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.mode, 'raw');
+});
+
+test('gist links are accepted and normalised', () => {
+  const direct = parseTarget('https://gist.githubusercontent.com/user/abc123/raw/run.py');
+  assert.equal(direct.ok, true);
+  assert.equal(direct.target.mode, 'gist');
+
+  const page = parseTarget('https://gist.github.com/user/abc123/raw/run.py');
+  assert.equal(page.ok, true);
+  assert.equal(page.target.href, 'https://gist.githubusercontent.com/user/abc123/raw/run.py');
+});
+
+test('git smart HTTP endpoints keep their query string', () => {
+  const result = parseTarget('https://github.com/owner/repo.git/info/refs?service=git-upload-pack');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.mode, 'git');
+  assert.equal(
+    result.target.href,
+    'https://github.com/owner/repo.git/info/refs?service=git-upload-pack',
+  );
+});
+
+test('git-upload-pack POST target is accepted', () => {
+  const result = parseTarget('https://github.com/owner/repo.git/git-upload-pack');
+  assert.equal(result.ok, true);
+  assert.equal(result.target.mode, 'git');
+});
+
+test('push is rejected', () => {
+  const result = parseTarget('https://github.com/owner/repo.git/git-receive-pack');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'push');
+});
+
+test('repository and releases pages are reported as web pages', () => {
+  for (const url of [
+    'https://github.com/owner/repo',
+    'https://github.com/owner/repo/releases',
+    'https://github.com/owner/repo/tree/main',
+    'https://github.com/owner/repo/issues',
+  ]) {
+    const result = parseTarget(url);
+    assert.equal(result.ok, false, url);
+    assert.equal(result.reason, 'webpage', url);
+  }
+});
+
+test('non-GitHub hosts are rejected', () => {
+  for (const url of ['https://example.com/file.zip', 'https://github.com.evil.example/x', 'https://raw.githubusercontent.com.evil.example/x']) {
+    const result = parseTarget(url);
+    assert.equal(result.ok, false, url);
+    assert.equal(result.reason, 'host', url);
+    assert.equal(isAllowedHost(new URL(url).hostname), false);
+  }
+});
+
+test('credentials embedded in upstream URLs are rejected', () => {
+  const result = parseTarget('https://user:token@github.com/owner/repo/archive/main.zip');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'credentials');
+});
+
+test('incomplete raw URLs are rejected', () => {
+  const result = parseTarget('https://raw.githubusercontent.com/owner/repo');
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, 'shape');
+});
+
+test('whitelist filters repositories', () => {
+  const blocked = parseTarget('https://github.com/other/repo/archive/main.zip', {
+    whitelist: ['/owner/'],
+  });
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.reason, 'host');
+
+  const allowed = parseTarget('https://github.com/owner/repo/archive/main.zip', {
+    whitelist: ['/owner/'],
+  });
+  assert.equal(allowed.ok, true);
+});
+
+test('extractRawTarget strips only the configured prefix', () => {
+  const url = new URL('https://proxy.example/gh/https://github.com/owner/repo/archive/main.zip');
+  assert.equal(
+    extractRawTarget(url, '/gh/'),
+    'https://github.com/owner/repo/archive/main.zip',
+  );
+
+  const root = new URL('https://proxy.example/https://github.com/owner/repo/archive/main.zip');
+  assert.equal(
+    extractRawTarget(root, '/'),
+    'https://github.com/owner/repo/archive/main.zip',
+  );
+
+  assert.equal(extractRawTarget(new URL('https://proxy.example/other/x'), '/gh/'), null);
+});

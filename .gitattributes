@@ -1,0 +1,15 @@
+# Normalise line endings: the repo stores LF, checkouts get LF on every OS.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary
+
+# GitHub-specific
+.github/workflows/*.yml text eol=lf

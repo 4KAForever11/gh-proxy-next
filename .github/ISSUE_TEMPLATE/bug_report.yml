@@ -1,0 +1,86 @@
+name: Bug 反馈
+description: 下载失败、404、502、clone 失败等问题
+title: '[bug] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先自查三件事，能省一半来回：
+
+        1. `curl -sS https://你的域名/healthz` 是否返回 JSON；
+        2. 你贴进去的链接是不是**文件**（release 资产 / archive / raw / blob），而不是仓库主页；
+        3. 换成原链接直连是否正常（排除 GitHub 本身的问题）。
+
+  - type: input
+    id: deployed-url
+    attributes:
+      label: 你的部署地址
+      description: 只填域名，不要带 token
+      placeholder: https://gh-proxy.example.workers.dev
+    validations:
+      required: true
+
+  - type: input
+    id: healthz
+    attributes:
+      label: /healthz 输出
+      description: '运行 `curl -sS https://你的域名/healthz` 的结果'
+      placeholder: '{"ok":true,"name":"gh-proxy-next","version":"2.0.0",...}'
+    validations:
+      required: true
+
+  - type: textarea
+    id: request-url
+    attributes:
+      label: 你请求的完整链接
+      description: 代理域名 + 原始 GitHub 链接。私有仓库请把 token 换成 `<TOKEN>`
+      placeholder: https://gh-proxy.example.workers.dev/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip
+    validations:
+      required: true
+
+  - type: textarea
+    id: response
+    attributes:
+      label: 响应状态与响应头
+      description: |
+        运行下面的命令，把输出贴进来：
+
+        ```bash
+        curl -sS -D - -o /dev/null "<你请求的完整链接>"
+        ```
+      render: text
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出问题的环节
+      options:
+        落地页 / 前端交互
+        下载 release 资产
+        下载 archive 源码包
+        raw / blob 文件
+        git clone / fetch
+        /healthz 或健康检查
+        部署 / wrangler
+        其它
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: 运行环境
+      description: 浏览器或命令 + 系统，例如 `curl 8.4 / Windows 11`、`git 2.43 / macOS 15`
+    validations:
+      required: false
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充说明
+      description: 复现步骤、是否偶发、相关 issue 链接等
+    validations:
+      required: false

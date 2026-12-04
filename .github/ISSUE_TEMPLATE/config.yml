@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 安全问题（不要开公开 issue）
+    url: https://github.com/OWNER/gh-proxy-next/security/advisories/new
+    about: 请用私密漏洞报告，详见 SECURITY.md
+  - name: 部署说明
+    url: https://github.com/OWNER/gh-proxy-next#快速部署
+    about: 先看 README 的部署与配置章节
+  - name: 原版项目
+    url: https://github.com/hunshcn/gh-proxy
+    about: 关于原版本身的问题请到上游仓库反馈

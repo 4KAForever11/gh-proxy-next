@@ -1,0 +1,245 @@
+// @ts-check
+/**
+ * Target parsing: turn the path of an incoming proxy request into a concrete
+ * GitHub URL, or into a structured reason why it cannot be proxied.
+ *
+ * Only GitHub-owned hosts are accepted. Everything else is rejected before a
+ * single outbound request is made, so this Worker can never become an open
+ * proxy or an SSRF pivot.
+ */
+
+/**
+ * Hosts that may appear as the *upstream* of a proxied request.
+ * Includes the asset CDNs GitHub redirects release downloads to.
+ */
+export const ALLOWED_HOSTS = Object.freeze([
+  'github.com',
+  'codeload.github.com',
+  'raw.githubusercontent.com',
+  'gist.githubusercontent.com',
+  'gist.github.com',
+  'release-assets.githubusercontent.com',
+  'objects.githubusercontent.com',
+  'github-releases.githubusercontent.com',
+]);
+
+const ALLOWED_HOST_SET = new Set(ALLOWED_HOSTS);
+
+/** Read-only git smart-HTTP endpoints. Pushing is intentionally unsupported. */
+const GIT_READ_ENDPOINTS = new Set(['info/refs', 'git-upload-pack']);
+const GIT_WRITE_ENDPOINTS = new Set(['git-receive-pack']);
+
+const RELEASE_PATH = /^\/[^/]+\/[^/]+\/releases\/(?:download|latest\/download)\/.+/;
+const ARCHIVE_PATH = /^\/[^/]+\/[^/]+\/archive\/.+/;
+const BLOB_PATH = /^\/[^/]+\/[^/]+\/blob\/(.+)$/;
+const RAW_PAGE_PATH = /^\/[^/]+\/[^/]+\/raw\/(.+)$/;
+const GIT_PATH = /^\/[^/]+\/[^/]+?\/(info\/refs|git-upload-pack|git-receive-pack)$/;
+const CODELOAD_PATH = /^\/[^/]+\/[^/]+\/(?:zip|tar\.gz)\/.+/;
+const GIST_RAW_PATH = /^\/[^/]+\/[^/]+\/raw(?:\/.*)?$/;
+
+const OWNER_REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/**
+ * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'} TargetMode
+ *
+ * @typedef {Object} Target
+ * @property {string} href         Absolute upstream URL.
+ * @property {string} host         Upstream hostname.
+ * @property {TargetMode} mode
+ * @property {string} original     URL as the user wrote it.
+ */
+
+/**
+ * @typedef {Object} TargetFailure
+ * @property {false} ok
+ * @property {'invalid'|'host'|'webpage'|'push'|'credentials'|'shape'} reason
+ * @property {string} [href]       Best-effort original URL, for the UI.
+ * @property {string} [host]
+ */
+
+/**
+ * @param {string} hostname
+ * @returns {string}
+ */
+function canonicalHost(hostname) {
+  return hostname.toLowerCase().replace(/^www\./, '');
+}
+
+/**
+ * @param {string} hostname
+ * @returns {boolean}
+ */
+export function isAllowedHost(hostname) {
+  return ALLOWED_HOST_SET.has(canonicalHost(hostname));
+}
+
+/**
+ * @param {string} value
+ * @returns {boolean}
+ */
+function isOwnerOrRepo(value) {
+  return value !== '.' && value !== '..' && OWNER_REPO_RE.test(value);
+}
+
+/**
+ * Parse whatever follows the mount prefix into an upstream URL.
+ *
+ * Accepts:
+ *   - `https://github.com/...`
+ *   - `github.com/...` (scheme added automatically)
+ *   - `https:/github.com/...` (Cloudflare collapses `//` in pathnames)
+ *
+ * @param {string} rawPath  Path + query, already stripped of the mount prefix.
+ * @param {{ whitelist?: string[] }} [options]
+ * @returns {{ ok: true, target: Target } | TargetFailure}
+ */
+export function parseTarget(rawPath, options = {}) {
+  let raw = String(rawPath || '').trim();
+  if (!raw) return { ok: false, reason: 'invalid' };
+
+  // Cloudflare normalises `//` inside a pathname to `/`; restore the scheme.
+  raw = raw.replace(/^(https?):\/+/i, '$1://');
+  if (raw.startsWith('//')) raw = `https:${raw}`;
+  if (!/^https?:\/\//i.test(raw)) raw = `https://${raw.replace(/^\/+/, '')}`;
+
+  /** @type {URL} */
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { ok: false, reason: 'invalid', href: url.href };
+  }
+  url.protocol = 'https:';
+  url.hash = '';
+
+  if (url.username || url.password) {
+    // Credentials belong in front of the proxy host (git converts them into an
+    // Authorization header). Forwarding credentials embedded in the upstream
+    // URL would leak them into redirects and logs.
+    return { ok: false, reason: 'credentials', href: url.href };
+  }
+
+  const host = canonicalHost(url.hostname);
+  if (!isAllowedHost(host)) {
+    return { ok: false, reason: 'host', host, href: url.href };
+  }
+
+  const path = url.pathname;
+  const original = url.toString();
+
+  /** @type {Target | null} */
+  let target = null;
+
+  if (host === 'github.com') {
+    if (RELEASE_PATH.test(path)) {
+      target = { href: original, host, mode: 'asset', original };
+    } else if (ARCHIVE_PATH.test(path)) {
+      target = { href: original, host, mode: 'archive', original };
+    } else if (BLOB_PATH.test(path)) {
+      // Only rewrite the third segment; an owner literally named "blob" must
+      // not be touched.
+      target = {
+        href: `https://raw.githubusercontent.com${path.replace(
+          /^\/([^/]+)\/([^/]+)\/blob\//,
+          '/$1/$2/',
+        )}`,
+        host: 'raw.githubusercontent.com',
+        mode: 'raw',
+        original,
+      };
+    } else if (RAW_PAGE_PATH.test(path)) {
+      target = {
+        href: `https://raw.githubusercontent.com${path.replace(
+          /^\/([^/]+)\/([^/]+)\/raw\//,
+          '/$1/$2/',
+        )}`,
+        host: 'raw.githubusercontent.com',
+        mode: 'raw',
+        original,
+      };
+    } else if (GIT_PATH.test(path)) {
+      const endpoint = /** @type {RegExpMatchArray} */ (path.match(GIT_PATH))[1];
+      if (GIT_WRITE_ENDPOINTS.has(endpoint)) {
+        return { ok: false, reason: 'push', href: original, host };
+      }
+      if (!GIT_READ_ENDPOINTS.has(endpoint)) {
+        return { ok: false, reason: 'shape', href: original, host };
+      }
+      target = { href: original, host, mode: 'git', original };
+    } else {
+      // Owner/repo validation for the shapes handled above is done below.
+      return { ok: false, reason: 'webpage', href: original, host };
+    }
+  } else if (host === 'codeload.github.com') {
+    if (CODELOAD_PATH.test(path)) {
+      target = { href: original, host, mode: 'codeload', original };
+    } else {
+      return { ok: false, reason: 'webpage', href: original, host };
+    }
+  } else if (host === 'raw.githubusercontent.com') {
+    const segments = path.split('/').filter(Boolean);
+    if (segments.length >= 3) {
+      target = { href: original, host, mode: 'raw', original };
+    } else {
+      return { ok: false, reason: 'shape', href: original, host };
+    }
+  } else if (host === 'gist.githubusercontent.com') {
+    const segments = path.split('/').filter(Boolean);
+    if (segments.length >= 2) {
+      target = { href: original, host, mode: 'gist', original };
+    } else {
+      return { ok: false, reason: 'shape', href: original, host };
+    }
+  } else if (host === 'gist.github.com') {
+    if (GIST_RAW_PATH.test(path)) {
+      target = {
+        href: `https://gist.githubusercontent.com${path}`,
+        host: 'gist.githubusercontent.com',
+        mode: 'gist',
+        original,
+      };
+    } else {
+      return { ok: false, reason: 'webpage', href: original, host };
+    }
+  } else {
+    // release-assets / objects / legacy release CDN: signed URLs, pass through.
+    target = { href: original, host, mode: 'signed', original };
+  }
+
+  // Basic owner/repo sanity for github.com targets; keeps obviously broken
+  // input from producing a confusing upstream 404.
+  if (host === 'github.com') {
+    const [, owner, repo] = path.split('/');
+    if (!isOwnerOrRepo(owner || '') || !isOwnerOrRepo((repo || '').replace(/\.git$/, ''))) {
+      return { ok: false, reason: 'shape', href: original, host };
+    }
+  }
+
+  if (options.whitelist && options.whitelist.length) {
+    const allowed = options.whitelist.some((entry) => original.includes(entry));
+    if (!allowed) {
+      return { ok: false, reason: 'host', href: original, host };
+    }
+  }
+
+  return { ok: true, target };
+}
+
+/**
+ * Extract the upstream target from a request URL.
+ *
+ * @param {URL} requestUrl
+ * @param {string} prefix
+ * @returns {string | null} Path + search, or null when the prefix does not match.
+ */
+export function extractRawTarget(requestUrl, prefix) {
+  const raw = requestUrl.pathname + requestUrl.search;
+  if (prefix !== '/' && !raw.startsWith(prefix)) return null;
+  let rest = raw.slice(prefix.length);
+  rest = rest.replace(/^(https?):\/+/i, '$1://');
+  return rest;
+}

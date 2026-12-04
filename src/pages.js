@@ -1,0 +1,506 @@
+// @ts-check
+/**
+ * Server-rendered pages: the landing page, error pages, health endpoint.
+ *
+ * Everything is self-contained - no external fonts, scripts or images - so the
+ * page works in places where GitHub itself is slow or blocked.
+ */
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function escapeHtml(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * @param {unknown} value
+ * @returns {string}
+ */
+function safeJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e');
+}
+
+const SHARED_CSS = `
+:root{
+  --bg:#f5f7f5;--card:#ffffff;--ink:#11181a;--muted:#5b696c;--line:#dde4e0;
+  --accent:#0f766e;--accent-ink:#ffffff;--accent-soft:#e3f3ef;--danger:#b42318;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0a0f10;--card:#101719;--ink:#e9f0ed;--muted:#94a5a2;--line:#223033;
+    --accent:#2dd4bf;--accent-ink:#03211d;--accent-soft:#0d2b28;--danger:#ff8a80;
+  }
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg);color:var(--ink);font-family:var(--sans);
+  -webkit-font-smoothing:antialiased;line-height:1.55;
+}
+body::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+  background:
+    radial-gradient(60rem 30rem at 15% -10%,color-mix(in oklab,var(--accent) 12%,transparent),transparent 70%),
+    radial-gradient(40rem 24rem at 100% 0%,color-mix(in oklab,var(--accent) 7%,transparent),transparent 70%);
+}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+code{font-family:var(--mono);font-size:.92em}
+.wrap{width:min(760px,calc(100% - 40px));margin:0 auto;padding:28px 0 56px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:inline-flex;align-items:center;gap:10px;color:var(--ink);font-weight:650;letter-spacing:-.02em}
+.brand:hover{text-decoration:none}
+.mark{width:30px;height:30px;border-radius:9px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none}
+.mark svg{width:17px;height:17px}
+.dim{color:var(--muted);font-weight:450}
+.top-right{display:flex;align-items:center;gap:10px}
+.status{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);border:1px solid var(--line);background:var(--card);padding:5px 10px;border-radius:999px}
+.status i{width:7px;height:7px;border-radius:50%;background:#9aa7a4;flex:none}
+.status[data-state=ok] i{background:#16a34a;box-shadow:0 0 0 3px color-mix(in oklab,#16a34a 18%,transparent)}
+.status[data-state=fail] i{background:#dc2626}
+.lang{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--muted);font:inherit;font-size:12px;padding:5px 10px;border-radius:999px;cursor:pointer}
+.lang:hover{color:var(--ink)}
+main{padding-top:clamp(40px,8vw,76px)}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 14px}
+h1{font-size:clamp(34px,7vw,54px);line-height:1.05;letter-spacing:-.035em;margin:0 0 16px;font-weight:680}
+.lede{font-size:clamp(15px,2.4vw,17px);color:var(--muted);margin:0 0 30px;max-width:36em}
+.field{display:flex;gap:10px;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 2px rgba(0,0,0,.03),0 12px 32px -24px rgba(0,0,0,.35)}
+.field:focus-within{border-color:color-mix(in oklab,var(--accent) 55%,var(--line));box-shadow:0 0 0 4px color-mix(in oklab,var(--accent) 12%,transparent)}
+.field input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font-family:var(--mono);font-size:13.5px;padding:11px 10px;outline:none}
+.field input::placeholder{color:color-mix(in oklab,var(--muted) 70%,transparent)}
+.primary{appearance:none;border:0;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;font-size:14px;padding:11px 18px;border-radius:9px;cursor:pointer;white-space:nowrap;transition:filter .15s ease,transform .15s ease}
+.primary:hover{filter:brightness(1.06)}
+.primary:active{transform:translateY(1px)}
+.hint{min-height:1.5em;margin:10px 2px 0;font-size:13px;color:var(--muted)}
+.hint[data-kind=error]{color:var(--danger)}
+.result{margin-top:22px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:16px 16px 14px}
+.result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px}
+.tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:3px 8px;border-radius:999px}
+.result-row{background:color-mix(in oklab,var(--bg) 72%,var(--card));border:1px solid var(--line);border-radius:9px;padding:11px 12px;overflow:auto}
+.result-row code{white-space:nowrap;font-size:12.5px}
+.result-actions{display:flex;gap:8px;margin-top:12px}
+.ghost{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:13px;padding:7px 14px;border-radius:8px;cursor:pointer}
+.ghost:hover{border-color:color-mix(in oklab,var(--accent) 45%,var(--line));color:var(--accent);text-decoration:none}
+.fine{font-size:12px;color:var(--muted);margin:10px 0 0}
+section{margin-top:clamp(36px,7vw,58px)}
+h2{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600;margin:0 0 14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{appearance:none;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:12.5px;padding:7px 12px;border-radius:999px;cursor:pointer}
+.chip:hover{border-color:color-mix(in oklab,var(--accent) 45%,var(--line));color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:clamp(34px,6vw,52px)}
+.grid article{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+.grid h3{margin:0 0 6px;font-size:13.5px;font-weight:620}
+.grid p{margin:0;font-size:12.5px;color:var(--muted)}
+.clone{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:18px}
+.clone h2{margin-bottom:10px}
+pre{margin:0;background:color-mix(in oklab,var(--bg) 70%,var(--card));border:1px solid var(--line);border-radius:9px;padding:12px;overflow:auto}
+pre code{font-size:12.5px;white-space:pre}
+.clone p{font-size:12.5px;color:var(--muted);margin:10px 0 0}
+footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;color:var(--muted);font-size:12px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@media(max-width:640px){
+  .grid{grid-template-columns:1fr}
+  .field{flex-direction:column}
+  .primary{width:100%}
+  .wrap{width:calc(100% - 28px);padding-top:18px}
+}
+`;
+
+const MARK_SVG = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+/**
+ * @param {string} prefix
+ * @param {string} version
+ * @returns {string}
+ */
+export function landingPage(prefix, version) {
+  const prefixJson = safeJson(prefix);
+  const versionHtml = escapeHtml(version);
+  const year = new Date().getUTCFullYear();
+
+  // The client script is written with single quotes so that it can live inside
+  // this template literal without escaping every interpolation.
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>GitHub 文件加速 · gh-proxy-next</title>
+<meta name="description" content="Release 附件、源码包、raw 文件与 git clone 的 GitHub 加速代理，部署在 Cloudflare Workers。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f766e'/%3E%3Cpath d='M10 22 22 10M13 10h9v9' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+<style>${SHARED_CSS}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="${escapeHtml(prefix)}">
+      <span class="mark">${MARK_SVG}</span>
+      <span>gh-proxy<span class="dim">/next</span></span>
+    </a>
+    <div class="top-right">
+      <span class="status" id="status" data-state="checking"><i></i><span id="statusText" data-i18n="status.checking">检测中</span></span>
+      <button class="lang" id="lang" type="button" aria-label="Switch language">EN</button>
+    </div>
+  </header>
+
+  <main>
+    <p class="eyebrow" data-i18n="eyebrow">Cloudflare Workers · 开源</p>
+    <h1 data-i18n="title">GitHub 文件加速</h1>
+    <p class="lede" data-i18n="lede">Release 附件、源码压缩包、raw 文件与 git clone，一条链接直接加速。</p>
+
+    <form id="form" novalidate>
+      <label class="sr-only" for="url">GitHub URL</label>
+      <div class="field">
+        <input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+               data-i18n-placeholder="placeholder"
+               placeholder="https://github.com/owner/repo/releases/download/v1.0/app.zip">
+        <button type="submit" class="primary" data-i18n="action.generate">生成链接</button>
+      </div>
+      <p class="hint" id="hint" role="status" aria-live="polite"></p>
+    </form>
+
+    <section id="result" class="result" hidden aria-live="polite">
+      <div class="result-head"><span data-i18n="result.ready">加速链接已生成</span><span class="tag" id="mode"></span></div>
+      <div class="result-row"><code id="out"></code></div>
+      <div class="result-actions">
+        <button id="copy" class="ghost" type="button" data-i18n="action.copy">复制</button>
+        <a id="open" class="ghost" target="_blank" rel="noopener noreferrer" data-i18n="action.open">打开</a>
+      </div>
+      <p class="fine" data-i18n="result.tip">也可以直接把它交给 aria2、curl 或浏览器下载。</p>
+    </section>
+
+    <section class="examples">
+      <h2 data-i18n="examples.title">试试这些</h2>
+      <div class="chips" id="chips">
+        <button class="chip" type="button" data-url="https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip" data-i18n="examples.release">Release 附件</button>
+        <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" data-i18n="examples.archive">源码包</button>
+        <button class="chip" type="button" data-url="https://raw.githubusercontent.com/octocat/Hello-World/master/README" data-i18n="examples.raw">raw 文件</button>
+        <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/blob/master/README" data-i18n="examples.blob">blob 页面</button>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article>
+        <h3 data-i18n="features.stream.title">流式转发</h3>
+        <p data-i18n="features.stream.body">不落地、不改写内容，支持 Range 断点续传和大文件。</p>
+      </article>
+      <article>
+        <h3 data-i18n="features.clone.title">git clone</h3>
+        <p data-i18n="features.clone.body">支持 smart HTTP 克隆，公开与私有仓库都能走代理。</p>
+      </article>
+      <article>
+        <h3 data-i18n="features.hosts.title">只代理 GitHub</h3>
+        <p data-i18n="features.hosts.body">严格白名单，不会变成开放代理；不保存任何链接或凭据。</p>
+      </article>
+    </section>
+
+    <section class="clone">
+      <h2 data-i18n="clone.title">命令行克隆</h2>
+      <pre><code id="cloneCmd"></code></pre>
+      <p data-i18n="clone.private">私有仓库把 token 放在代理域名前：https://TOKEN@…/https://github.com/owner/repo.git</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>MIT · <span data-i18n="footer.based">基于</span> <a href="https://github.com/hunshcn/gh-proxy" rel="noopener noreferrer">hunshcn/gh-proxy</a></span>
+    <span>v${versionHtml} · ${year}</span>
+  </footer>
+</div>
+<script>
+(function () {
+  var PREFIX = ${prefixJson};
+  // file: previews and sandboxed iframes report a null origin; fall back to a
+  // placeholder so the copyable command never turns into a file:// clone.
+  var ORIGIN = /^https?:$/.test(location.protocol) ? location.origin : 'https://your-domain.example';
+  var HOSTS = ['github.com','codeload.github.com','raw.githubusercontent.com','gist.githubusercontent.com','gist.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'];
+  var STORE_KEY = 'gh-proxy-next:lang';
+  var I18N = {
+    zh: {
+      'status.checking':'检测中','status.ok':'服务正常','status.fail':'状态未知',
+      'eyebrow':'Cloudflare Workers · 开源','title':'GitHub 文件加速',
+      'lede':'Release 附件、源码压缩包、raw 文件与 git clone，一条链接直接加速。',
+      'placeholder':'https://github.com/owner/repo/releases/download/v1.0/app.zip',
+      'action.generate':'生成链接','result.ready':'加速链接已生成','action.copy':'复制','action.open':'打开',
+      'result.tip':'也可以直接把它交给 aria2、curl 或浏览器下载。',
+      'examples.title':'试试这些','examples.release':'Release 附件','examples.archive':'源码包','examples.raw':'raw 文件','examples.blob':'blob 页面',
+      'features.stream.title':'流式转发','features.stream.body':'不落地、不改写内容，支持 Range 断点续传和大文件。',
+      'features.clone.title':'git clone','features.clone.body':'支持 smart HTTP 克隆，公开与私有仓库都能走代理。',
+      'features.hosts.title':'只代理 GitHub','features.hosts.body':'严格白名单，不会变成开放代理；不保存任何链接或凭据。',
+      'clone.title':'命令行克隆','clone.private':'私有仓库把 token 放在代理域名前：https://TOKEN@…/https://github.com/owner/repo.git',
+      'footer.based':'基于',
+      'err.empty':'先粘贴一个 GitHub 链接。','err.invalid':'这不是一个有效的链接。',
+      'err.host':'只支持 GitHub 域名：github.com、raw.githubusercontent.com、codeload.github.com、gist.githubusercontent.com。',
+      'err.page':'这是 GitHub 网页，不是文件链接。请使用 releases/download、archive、blob 或 raw 链接。',
+      'err.push':'不支持 push，只提供只读代理。','err.generic':'生成失败，请检查链接。',
+      'copied':'已复制','copy.failed':'复制失败，请手动选择。','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
+    },
+    en: {
+      'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
+      'eyebrow':'Cloudflare Workers · open source','title':'GitHub file accelerator',
+      'lede':'Release assets, source archives, raw files and git clone — one link, straight through.',
+      'placeholder':'https://github.com/owner/repo/releases/download/v1.0/app.zip',
+      'action.generate':'Get link','result.ready':'Your accelerated link','action.copy':'Copy','action.open':'Open',
+      'result.tip':'Paste it into aria2, curl or any browser.',
+      'examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
+      'features.stream.title':'Streamed','features.stream.body':'No buffering or rewriting. Range requests and large files work.',
+      'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
+      'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
+      'clone.title':'Clone from the command line','clone.private':'Private repositories: put the token before the proxy host: https://TOKEN@…/https://github.com/owner/repo.git',
+      'footer.based':'based on',
+      'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
+      'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
+      'err.page':'That is a GitHub web page, not a file. Use a releases/download, archive, blob or raw link.',
+      'err.push':'Push is not supported; this proxy is read-only.','err.generic':'Could not build the link. Check the URL.',
+      'copied':'Copied','copy.failed':'Copy failed — select it manually.','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
+    }
+  };
+
+  var lang = 'zh';
+  var statusState = 'checking';
+  try { var saved = localStorage.getItem(STORE_KEY); if (saved === 'en' || saved === 'zh') lang = saved; } catch (e) {}
+
+  function t(key) { return (I18N[lang] && I18N[lang][key]) || I18N.zh[key] || key; }
+
+  function applyLang() {
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n]'), function (el) {
+      el.textContent = t(el.getAttribute('data-i18n'));
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-i18n-placeholder]'), function (el) {
+      el.setAttribute('placeholder', t(el.getAttribute('data-i18n-placeholder')));
+    });
+    document.getElementById('lang').textContent = lang === 'zh' ? 'EN' : '中文';
+    var modeEl = document.getElementById('mode');
+    if (modeEl && modeEl.getAttribute('data-mode')) {
+      modeEl.textContent = t('mode.' + modeEl.getAttribute('data-mode'));
+    }
+    var statusEl = document.getElementById('status');
+    if (statusEl) statusEl.setAttribute('data-state', statusState);
+    var statusText = document.getElementById('statusText');
+    if (statusText) statusText.textContent = t('status.' + statusState);
+  }
+
+  function setStatus(state, text) {
+    statusState = state;
+    var el = document.getElementById('status');
+    el.setAttribute('data-state', state);
+    document.getElementById('statusText').textContent = text || t('status.' + state);
+  }
+
+  function normalize(value) {
+    var v = String(value || '').trim();
+    if (!v) throw new Error(t('err.empty'));
+    if (v.indexOf(ORIGIN) === 0) v = v.slice(ORIGIN.length);
+    if (v.indexOf(PREFIX) === 0) v = v.slice(PREFIX.length);
+    if (!/^https?:\\/\\//i.test(v)) v = 'https://' + v.replace(/^\\/+/, '');
+    var url;
+    try { url = new URL(v); } catch (e) { throw new Error(t('err.invalid')); }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(t('err.invalid'));
+    var host = url.hostname.toLowerCase().replace(/^www\\./, '');
+    if (HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
+    if (host === 'github.com' && !/\\/(?:releases\\/(?:download|latest\\/download)\\/|archive\\/|blob\\/|raw\\/|(?:info\\/refs|git-upload-pack)$)/.test(url.pathname)) {
+      throw new Error(t('err.page'));
+    }
+    url.protocol = 'https:';
+    url.hash = '';
+    return ORIGIN + PREFIX + url.href;
+  }
+
+  function modeFor(href) {
+    if (/\\/releases\\//.test(href)) return 'asset';
+    if (/\\/archive\\//.test(href)) return 'archive';
+    if (/(?:raw\\.githubusercontent\\.com|\\/blob\\/|\\/raw\\/)/.test(href)) return 'raw';
+    if (/(?:info\\/refs|git-upload-pack)/.test(href)) return 'git';
+    if (/gist/.test(href)) return 'gist';
+    return 'other';
+  }
+
+  function showResult(link) {
+    document.getElementById('result').hidden = false;
+    document.getElementById('out').textContent = link;
+    document.getElementById('open').href = link;
+    var modeEl = document.getElementById('mode');
+    var mode = modeFor(link);
+    modeEl.setAttribute('data-mode', mode);
+    modeEl.textContent = t('mode.' + mode);
+    document.getElementById('copy').textContent = t('action.copy');
+  }
+
+  function fail(message) {
+    var hint = document.getElementById('hint');
+    hint.setAttribute('data-kind', 'error');
+    hint.textContent = message;
+    document.getElementById('result').hidden = true;
+  }
+
+  document.getElementById('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var hint = document.getElementById('hint');
+    hint.removeAttribute('data-kind');
+    try {
+      var link = normalize(document.getElementById('url').value);
+      hint.textContent = '';
+      showResult(link);
+      try { localStorage.setItem('gh-proxy-next:last', document.getElementById('url').value); } catch (e) {}
+    } catch (error) {
+      fail(error.message || t('err.generic'));
+    }
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (chip) {
+    chip.addEventListener('click', function () {
+      document.getElementById('url').value = chip.getAttribute('data-url');
+      document.getElementById('form').dispatchEvent(new Event('submit', { cancelable: true }));
+    });
+  });
+
+  document.getElementById('copy').addEventListener('click', function () {
+    var text = document.getElementById('out').textContent;
+    var button = this;
+    function done(ok) {
+      button.textContent = ok ? t('copied') : t('copy.failed');
+      setTimeout(function () { button.textContent = t('action.copy'); }, 1600);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+    } else {
+      var range = document.createRange();
+      range.selectNodeContents(document.getElementById('out'));
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try { done(document.execCommand('copy')); } catch (e) { done(false); }
+    }
+  });
+
+  document.getElementById('lang').addEventListener('click', function () {
+    lang = lang === 'zh' ? 'en' : 'zh';
+    try { localStorage.setItem(STORE_KEY, lang); } catch (e) {}
+    applyLang();
+    var hint = document.getElementById('hint');
+    if (hint.getAttribute('data-kind') === 'error') hint.textContent = '';
+  });
+
+  document.getElementById('cloneCmd').textContent =
+    'git clone ' + ORIGIN + PREFIX + 'https://github.com/owner/repo.git';
+
+  try {
+    var last = localStorage.getItem('gh-proxy-next:last');
+    if (last) document.getElementById('url').value = last;
+  } catch (e) {}
+
+  applyLang();
+
+  fetch(PREFIX + 'healthz', { cache: 'no-store' })
+    .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error('bad status')); })
+    .then(function (data) { setStatus('ok', t('status.ok')); })
+    .catch(function () { setStatus('fail', t('status.fail')); });
+})();
+</script>
+</body>
+</html>`;
+}
+
+/**
+ * @param {{ status: number, title: string, message: string, detail?: string, originalUrl?: string, prefix: string, version: string }} options
+ * @returns {string}
+ */
+export function errorPage(options) {
+  const { status, title, message, detail = '', originalUrl = '', prefix, version } = options;
+  const link = /^https?:\/\//i.test(originalUrl)
+    ? `<p class="fine">${escapeHtml('原始链接')}：<a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">${escapeHtml(
+        originalUrl,
+      )}</a></p>`
+    : '';
+  const detailHtml = detail ? `<pre><code>${escapeHtml(detail)}</code></pre>` : '';
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${status} · ${escapeHtml(title)}</title>
+<style>${SHARED_CSS}
+.error-code{font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--danger);margin:0 0 12px}
+.error-card{margin-top:34px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
+.error-card h2{text-transform:none;letter-spacing:-.01em;font-size:16px;color:var(--ink);margin:0 0 8px}
+.error-card p{color:var(--muted);font-size:13.5px;margin:0 0 10px}
+.error-card pre{margin-top:12px}
+ul.supported{color:var(--muted);font-size:13px;padding-left:18px;margin:12px 0 0}
+ul.supported li{margin:4px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="${escapeHtml(prefix)}"><span class="mark">${MARK_SVG}</span><span>gh-proxy<span class="dim">/next</span></span></a>
+    <span class="status"><i></i>v${escapeHtml(version)}</span>
+  </header>
+  <main>
+    <p class="error-code">HTTP ${status}</p>
+    <h1 style="font-size:clamp(28px,5vw,40px)">${escapeHtml(title)}</h1>
+    <p class="lede">${escapeHtml(message)}</p>
+    <div class="error-card">
+      <h2>支持的链接</h2>
+      <ul class="supported">
+        <li>github.com/OWNER/REPO/releases/download/TAG/FILE</li>
+        <li>github.com/OWNER/REPO/archive/refs/heads/BRANCH.zip</li>
+        <li>github.com/OWNER/REPO/blob/REF/PATH</li>
+        <li>raw.githubusercontent.com/OWNER/REPO/REF/PATH</li>
+        <li>gist.githubusercontent.com/USER/ID/raw/FILE</li>
+        <li>git clone 代理地址 + https://github.com/OWNER/REPO.git</li>
+      </ul>
+      ${detailHtml}
+      ${link}
+      <p class="fine"><a href="${escapeHtml(prefix)}">返回首页</a> · <a href="https://github.com/hunshcn/gh-proxy" rel="noopener noreferrer">原项目</a></p>
+    </div>
+  </main>
+</div>
+</body>
+</html>`;
+}
+
+/**
+ * @param {Record<string, unknown>} payload
+ * @param {number} [status]
+ * @returns {Response}
+ */
+export function jsonResponse(payload, status = 200) {
+  return new Response(`${JSON.stringify(payload, null, 2)}\n`, {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+    },
+  });
+}
+
+/**
+ * @param {string} body
+ * @param {number} [status]
+ * @returns {Response}
+ */
+export function htmlResponse(body, status = 200) {
+  return new Response(body, {
+    status,
+    headers: {
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'referrer-policy': 'no-referrer',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}

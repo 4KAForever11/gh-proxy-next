@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.x', '24.x']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Bundle check
+        run: npm run check
+
+      - name: Report bundle size
+        if: matrix.node == '24.x'
+        run: |
+          ls -l dist/index.js
+          gzip -c dist/index.js | wc -c
+
+  format:
+    name: formatting
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Ensure no CRLF or trailing whitespace in source
+        run: |
+          if git ls-files -z 'src/*' 'test/*' '*.md' '*.json*' '*.yml' | xargs -0 grep -nI $'\r'; then
+            echo "::error::CRLF line endings found; this repo uses LF (.editorconfig)"
+            exit 1
+          fi
+
+  readiness:
+    name: deploy readiness
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Validate wrangler configuration
+        run: npx wrangler deploy --dry-run --outdir dist
+      - name: Warn when secrets are not configured
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN is not set, automatic deploy will be skipped"
+          fi
