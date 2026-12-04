@@ -3,8 +3,8 @@
 > GitHub 文件 / Release / 仓库加速代理，跑在 Cloudflare Workers 上。
 > 这是 [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) 的现代化重写版：ES Module、零依赖、只放行 GitHub 自家的域名、带测试与 CI。
 
-[![CI](https://github.com/4KAForever11/gh-proxy--next/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Deploy](https://github.com/4KAForever11/gh-proxy--next/actions/workflows/deploy.yml/badge.svg)](../../actions/workflows/deploy.yml)
+[![CI](https://github.com/4KAForever11/gh-proxy-next/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![Deploy](https://github.com/4KAForever11/gh-proxy-next/actions/workflows/deploy.yml/badge.svg)](../../actions/workflows/deploy.yml)
 
 把 GitHub 的下载链接前面拼上你的 Worker 域名即可：
 
@@ -49,7 +49,7 @@ https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.4
 ### 方式一：Wrangler（推荐）
 
 ```bash
-git clone https://github.com/4KAForever11/gh-proxy--next.git
+git clone https://github.com/4KAForever11/gh-proxy-next.git
 cd gh-proxy-next
 npm install
 npx wrangler login      # 或者设置 CLOUDFLARE_API_TOKEN
