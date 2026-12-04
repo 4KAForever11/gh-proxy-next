@@ -38,6 +38,15 @@ jobs:
       - name: Bundle check
         run: npm run check
 
+      - name: Single-file build is in sync
+        if: matrix.node == '24.x'
+        run: |
+          npm run bundle
+          if ! git diff --exit-code -- index.js; then
+            echo "::error::index.js is stale - run 'npm run bundle' and commit the result"
+            exit 1
+          fi
+
       - name: Report bundle size
         if: matrix.node == '24.x'
         run: |

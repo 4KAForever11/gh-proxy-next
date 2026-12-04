@@ -12,6 +12,8 @@
 https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip
 ```
 
+不想装任何东西？把根目录的 [index.js](./index.js) 全选复制、粘进 Cloudflare 控制台就能用，步骤见下方 [快速部署](#快速部署)。
+
 ---
 
 ## 为什么会有这个项目
@@ -46,7 +48,18 @@ https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.4
 
 ## 快速部署
 
-### 方式一：Wrangler（推荐）
+### 方式一：复制 `index.js`（零工具，最快）
+
+仓库根目录的 [index.js](./index.js) 是把 `src/` 打包好的**单文件 Worker**（约 49 KB，无依赖、无 `import`），整份复制粘贴就能上线：
+
+1. 打开 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create** → **Start with Hello World!**
+2. 删掉示例代码，把 [index.js](./index.js) 的全部内容粘进去 → **Deploy**
+3. 需要自定义时，在 **Settings → Variables** 里加环境变量（见下方「配置」）
+4. 访问 `https://你的域名/healthz`，看到 `{"ok":true,...}` 即成功
+
+> `index.js` 是构建产物，由 `npm run bundle` 从 `src/` 生成。不要在它上面手改：改逻辑请改 `src/`，再重新打包。
+
+### 方式二：Wrangler（推荐长期维护）
 
 ```bash
 git clone https://github.com/4KAForever11/gh-proxy-next.git
@@ -58,12 +71,15 @@ npm run deploy
 
 部署完成后 Wrangler 会打印形如 `https://gh-proxy-next.<account>.workers.dev` 的地址。
 
-### 方式二：Cloudflare 控制台
+### 方式三：GitHub Actions（打 tag 自动部署）
 
-1. 打开 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create** → **Start with Hello World!**
-2. 把 `src/` 下的四个文件粘进在线编辑器（或直接用 **Upload** 上传 `npm run check` 生成的 `dist/index.js`）
-3. 在 **Settings → Variables** 里按需添加下面的环境变量
-4. **Deploy**
+在 **Settings → Secrets and variables → Actions** 里加上 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`，之后打 tag 就会自动跑测试并发布：
+
+```bash
+git tag v2.0.1 && git push --tags
+```
+
+也可以在 **Actions → Deploy → Run workflow** 手动触发。没有配置 Secret 时，这个工作流只会输出一条 `CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID missing; skipping deploy` 的提示，不会报失败。
 
 ### 绑定自定义域名
 
@@ -134,25 +150,30 @@ curl https://你的域名/healthz
 npm install
 npm test          # node:test，45 个用例，全部使用 mock fetch，不访问网络
 npm run check     # wrangler deploy --dry-run，检查打包体积与配置
+npm run bundle    # 重新生成根目录 index.js（单文件版）
 npx wrangler dev  # 本地跑起来，默认 http://127.0.0.1:8787
 ```
 
 目录结构：
 
 ```
+index.js      单文件构建产物（npm run bundle 生成，直接粘进控制台用）
 src/
   index.js    Worker 入口，导出 { fetch }
   app.js      路由：落地页 / healthz / 代理分发 / 错误页
   router.js   URL 解析与域名白名单（唯一的 SSRF 边界）
   proxy.js    上游请求、重定向跟随、头过滤、流式回传
   pages.js    HTML/CSS 模板（落地页、错误页）
+scripts/
+  bundle.mjs  把 src/ 打包成根目录的单文件 index.js
+  smoke.mjs   线上自检：healthz / 落地页 / ZIP / Range / CORS / 错误页
 test/
   router.test.js  链接形态解析
   proxy.test.js   上游行为（重定向、鉴权、Range、重试）
   app.test.js     路由与状态码
 ```
 
-改动代理行为时，请同时补 `test/` 里的用例：`router.js` 的解析规则是整个项目的安全边界。
+改动代理行为时，请同时补 `test/` 里的用例：`router.js` 的解析规则是整个项目的安全边界。改了 `src/` 记得跑一次 `npm run bundle`，否则粘出去的单文件版还是旧代码。
 
 ### 本地验证清单
 
@@ -175,6 +196,7 @@ test/
 | --- | --- | --- |
 | 代码形态 | Service Worker 风格 `addEventListener` | ES Module `export default { fetch }` |
 | 依赖 | 需要打包工具 | 零依赖，`src/` 直接部署 |
+| 部署门槛 | 需要打包工具 | 复制根目录的 `index.js` 即可上线，或 `npm run deploy` |
 | 无法识别的链接 | 回落到静态站，返回裸 `Not Found` | 带说明的错误页，列出支持的链接形态 |
 | 域名白名单 | 无（可被当作开放代理） | 仅 GitHub 域名 + 每跳校验 |
 | jsDelivr | 有开关 | 移除（体积上限 / release 不支持，容易 404） |
@@ -192,6 +214,9 @@ test/
 
 **Q：为什么仓库主页返回 400？**
 仓库主页是 HTML 网页，不是文件，代理没有可下载的字节流。请贴 release 资产、archive、raw 或 blob 链接。
+
+**Q：`index.js` 和 `src/` 我应该改哪个？**
+改 `src/`。根目录的 `index.js` 是 `npm run bundle` 从 `src/` 打包出来的单文件版，只是为了「复制粘贴就能部署」；手改它会在下次打包时被覆盖。
 
 **Q：下载速度慢？**
 Worker 只做转发，速度取决于 Cloudflare 到 GitHub CDN 的链路。本地实测过同一台机器直连 `release-assets.githubusercontent.com` 与走代理速度一致，差别在链路而不在代理。

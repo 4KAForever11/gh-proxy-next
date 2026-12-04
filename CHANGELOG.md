@@ -2,6 +2,14 @@
 
 本项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## 未发布
+
+### 新增
+
+- 根目录新增单文件构建 `index.js`（约 49 KB、无依赖、无 `import`）：整份复制粘贴进 Cloudflare 控制台即可部署，不需要 Node 或 Wrangler。
+- 新增 `npm run bundle`（`scripts/bundle.mjs`）：从 `src/` 重新生成 `index.js`，生成前校验「不含 import、有 default export」，不合格就不落盘。
+- README 增加「零工具部署」，控制台部署步骤改为直接粘贴单文件；CI 增加 `index.js` 与源码同步校验。
+
 ## 2.0.0 — 2026-12-04
 
 基于 [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) 的完整重写。链接格式保持兼容，线上行为有可见变化。
