@@ -1,8 +1,8 @@
-# Replace @OWNER with the GitHub account or team that owns this fork.
+# Replace @4KAForever11 with the GitHub account or team that owns this fork.
 # Everything else is maintained by the person who deploys it.
 
-* @OWNER
+* @4KAForever11
 
-/src/router.js    @OWNER  # security boundary: allowed hosts and URL parsing
-/.github/workflows @OWNER
-/SECURITY.md      @OWNER
+/src/router.js    @4KAForever11  # security boundary: allowed hosts and URL parsing
+/.github/workflows @4KAForever11
+/SECURITY.md      @4KAForever11

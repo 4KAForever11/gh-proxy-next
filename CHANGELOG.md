@@ -31,4 +31,4 @@
 - 45 个 `node:test` 单元测试（mock fetch，不访问网络）。
 - GitHub Actions：CI（Node 22/24，测试 + 打包校验）、tag 自动部署。
 
-[2.0.0]: https://github.com/OWNER/gh-proxy-next/releases/tag/v2.0.0
+[2.0.0]: https://github.com/4KAForever11/gh-proxy--next/releases/tag/v2.0.0

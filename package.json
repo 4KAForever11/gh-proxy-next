@@ -26,10 +26,10 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/OWNER/gh-proxy-next.git"
+    "url": "https://github.com/4KAForever11/gh-proxy--next.git"
   },
   "bugs": {
-    "url": "https://github.com/OWNER/gh-proxy-next/issues"
+    "url": "https://github.com/4KAForever11/gh-proxy--next/issues"
   },
   "devDependencies": {
     "wrangler": "^4.171.0"
