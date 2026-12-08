@@ -489,6 +489,7 @@ pre{margin:0;background:color-mix(in oklab,var(--bg) 70%,var(--card));border:1px
 pre code{font-size:12.5px;white-space:pre}
 .clone p{font-size:12.5px;color:var(--muted);margin:10px 0 0}
 footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;color:var(--muted);font-size:12px}
+.repo{margin:12px 0 0;text-align:center;color:var(--muted);font-size:12px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:640px){
   .grid{grid-template-columns:1fr}
@@ -588,6 +589,7 @@ function landingPage(prefix, version) {
     <span>MIT \xB7 <span data-i18n="footer.based">\u57FA\u4E8E</span> <a href="https://github.com/hunshcn/gh-proxy" rel="noopener noreferrer">hunshcn/gh-proxy</a></span>
     <span>v${versionHtml} \xB7 ${year}</span>
   </footer>
+  <p class="repo"><span data-i18n="footer.repo">\u672C\u9879\u76EE\u6E90\u7801</span> \xB7 <a href="https://github.com/4KAForever11/gh-proxy-next" rel="noopener noreferrer">4KAForever11/gh-proxy-next</a></p>
 </div>
 <script>
 (function () {
@@ -610,7 +612,7 @@ function landingPage(prefix, version) {
       'features.clone.title':'git clone','features.clone.body':'\u652F\u6301 smart HTTP \u514B\u9686\uFF0C\u516C\u5F00\u4E0E\u79C1\u6709\u4ED3\u5E93\u90FD\u80FD\u8D70\u4EE3\u7406\u3002',
       'features.hosts.title':'\u53EA\u4EE3\u7406 GitHub','features.hosts.body':'\u4E25\u683C\u767D\u540D\u5355\uFF0C\u4E0D\u4F1A\u53D8\u6210\u5F00\u653E\u4EE3\u7406\uFF1B\u4E0D\u4FDD\u5B58\u4EFB\u4F55\u94FE\u63A5\u6216\u51ED\u636E\u3002',
       'clone.title':'\u547D\u4EE4\u884C\u514B\u9686','clone.private':'\u79C1\u6709\u4ED3\u5E93\u628A token \u653E\u5728\u4EE3\u7406\u57DF\u540D\u524D\uFF1Ahttps://TOKEN@\u2026/https://github.com/owner/repo.git',
-      'footer.based':'\u57FA\u4E8E',
+      'footer.based':'\u57FA\u4E8E','footer.repo':'\u672C\u9879\u76EE\u6E90\u7801',
       'err.empty':'\u5148\u7C98\u8D34\u4E00\u4E2A GitHub \u94FE\u63A5\u3002','err.invalid':'\u8FD9\u4E0D\u662F\u4E00\u4E2A\u6709\u6548\u7684\u94FE\u63A5\u3002',
       'err.host':'\u53EA\u652F\u6301 GitHub \u57DF\u540D\uFF1Agithub.com\u3001raw.githubusercontent.com\u3001codeload.github.com\u3001gist.githubusercontent.com\u3002',
       'err.page':'\u8FD9\u662F GitHub \u7F51\u9875\uFF0C\u4E0D\u662F\u6587\u4EF6\u94FE\u63A5\u3002\u8BF7\u4F7F\u7528 releases/download\u3001archive\u3001blob \u6216 raw \u94FE\u63A5\u3002',
@@ -629,7 +631,7 @@ function landingPage(prefix, version) {
       'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
       'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
       'clone.title':'Clone from the command line','clone.private':'Private repositories: put the token before the proxy host: https://TOKEN@\u2026/https://github.com/owner/repo.git',
-      'footer.based':'based on',
+      'footer.based':'based on','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
       'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
       'err.page':'That is a GitHub web page, not a file. Use a releases/download, archive, blob or raw link.',
@@ -724,7 +726,6 @@ function landingPage(prefix, version) {
       var link = normalize(document.getElementById('url').value);
       hint.textContent = '';
       showResult(link);
-      try { localStorage.setItem('gh-proxy-next:last', document.getElementById('url').value); } catch (e) {}
     } catch (error) {
       fail(error.message || t('err.generic'));
     }
@@ -767,10 +768,9 @@ function landingPage(prefix, version) {
   document.getElementById('cloneCmd').textContent =
     'git clone ' + ORIGIN + PREFIX + 'https://github.com/owner/repo.git';
 
-  try {
-    var last = localStorage.getItem('gh-proxy-next:last');
-    if (last) document.getElementById('url').value = last;
-  } catch (e) {}
+  // Older builds remembered the last generated link and pre-filled the input on
+  // every visit; clear the stale key so the box always starts empty.
+  try { localStorage.removeItem('gh-proxy-next:last'); } catch (e) {}
 
   applyLang();
 

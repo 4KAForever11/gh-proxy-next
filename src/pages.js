@@ -107,6 +107,7 @@ pre{margin:0;background:color-mix(in oklab,var(--bg) 70%,var(--card));border:1px
 pre code{font-size:12.5px;white-space:pre}
 .clone p{font-size:12.5px;color:var(--muted);margin:10px 0 0}
 footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;color:var(--muted);font-size:12px}
+.repo{margin:12px 0 0;text-align:center;color:var(--muted);font-size:12px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:640px){
   .grid{grid-template-columns:1fr}
@@ -216,6 +217,7 @@ export function landingPage(prefix, version) {
     <span>MIT · <span data-i18n="footer.based">基于</span> <a href="https://github.com/hunshcn/gh-proxy" rel="noopener noreferrer">hunshcn/gh-proxy</a></span>
     <span>v${versionHtml} · ${year}</span>
   </footer>
+  <p class="repo"><span data-i18n="footer.repo">本项目源码</span> · <a href="https://github.com/4KAForever11/gh-proxy-next" rel="noopener noreferrer">4KAForever11/gh-proxy-next</a></p>
 </div>
 <script>
 (function () {
@@ -238,7 +240,7 @@ export function landingPage(prefix, version) {
       'features.clone.title':'git clone','features.clone.body':'支持 smart HTTP 克隆，公开与私有仓库都能走代理。',
       'features.hosts.title':'只代理 GitHub','features.hosts.body':'严格白名单，不会变成开放代理；不保存任何链接或凭据。',
       'clone.title':'命令行克隆','clone.private':'私有仓库把 token 放在代理域名前：https://TOKEN@…/https://github.com/owner/repo.git',
-      'footer.based':'基于',
+      'footer.based':'基于','footer.repo':'本项目源码',
       'err.empty':'先粘贴一个 GitHub 链接。','err.invalid':'这不是一个有效的链接。',
       'err.host':'只支持 GitHub 域名：github.com、raw.githubusercontent.com、codeload.github.com、gist.githubusercontent.com。',
       'err.page':'这是 GitHub 网页，不是文件链接。请使用 releases/download、archive、blob 或 raw 链接。',
@@ -257,7 +259,7 @@ export function landingPage(prefix, version) {
       'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
       'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
       'clone.title':'Clone from the command line','clone.private':'Private repositories: put the token before the proxy host: https://TOKEN@…/https://github.com/owner/repo.git',
-      'footer.based':'based on',
+      'footer.based':'based on','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
       'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
       'err.page':'That is a GitHub web page, not a file. Use a releases/download, archive, blob or raw link.',
@@ -352,7 +354,6 @@ export function landingPage(prefix, version) {
       var link = normalize(document.getElementById('url').value);
       hint.textContent = '';
       showResult(link);
-      try { localStorage.setItem('gh-proxy-next:last', document.getElementById('url').value); } catch (e) {}
     } catch (error) {
       fail(error.message || t('err.generic'));
     }
@@ -395,10 +396,9 @@ export function landingPage(prefix, version) {
   document.getElementById('cloneCmd').textContent =
     'git clone ' + ORIGIN + PREFIX + 'https://github.com/owner/repo.git';
 
-  try {
-    var last = localStorage.getItem('gh-proxy-next:last');
-    if (last) document.getElementById('url').value = last;
-  } catch (e) {}
+  // Older builds remembered the last generated link and pre-filled the input on
+  // every visit; clear the stale key so the box always starts empty.
+  try { localStorage.removeItem('gh-proxy-next:last'); } catch (e) {}
 
   applyLang();
 

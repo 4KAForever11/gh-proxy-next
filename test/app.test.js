@@ -23,6 +23,22 @@ test('HEAD landing page has no body', async () => {
   assert.equal(response.body, null);
 });
 
+test('landing page links the project repository below the footer', async () => {
+  const html = await (await handleRequest(new Request('https://proxy.test/'), {})).text();
+  assert.match(html, /<\/footer>\s*<p class="repo">/);
+  assert.match(html, /href="https:\/\/github\.com\/4KAForever11\/gh-proxy-next"/);
+});
+
+test('the URL input starts empty on every visit', async () => {
+  const html = await (await handleRequest(new Request('https://proxy.test/'), {})).text();
+  const start = html.indexOf('id="url"');
+  assert.notEqual(start, -1);
+  const input = html.slice(start, html.indexOf('>', start));
+  assert.doesNotMatch(input, /value=/);
+  assert.doesNotMatch(html, /getItem\('gh-proxy-next:last'\)/);
+  assert.doesNotMatch(html, /setItem\('gh-proxy-next:last'/);
+});
+
 test('health endpoint returns JSON', async () => {
   const response = await handleRequest(new Request('https://proxy.test/healthz'), {
     VERSION: '9.9.9',
