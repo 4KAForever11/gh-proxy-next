@@ -3,6 +3,7 @@
  * Cloudflare Workers entry point (ES modules).
  */
 import { handleRequest } from './app.js';
+export { VisitorCounter } from './visitors.js';
 
 export default {
   /**

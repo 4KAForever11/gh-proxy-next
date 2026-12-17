@@ -93,6 +93,12 @@ git tag v2.0.1 && git push --tags
 
 **Settings → Domains & Routes → Add custom domain**，填 `gh.example.com` 即可。绑了自定义域名之后，建议把 `PREFIX` 也设置成子路径（例如 `/gh/`），避免和站点其它路由冲突。
 
+## 访客统计
+
+使用仓库的 Wrangler 配置部署后，首页在「本项目源码」上方显示累计访客数。首次部署会创建 SQLite Durable Object `VisitorCounter`，绑定名为 `VISITORS`。仅粘贴单文件且未配置绑定时，统计行会隐藏。
+
+统计从启用时开始，按域名和挂载路径隔离。浏览器在 localStorage 中保存随机 UUID，计数表长期保存该标识和序号，不记录 IP 或下载地址。刷新不重复计数，清除站点数据或更换浏览器会重新计数。禁用本地存储时不统计。此数值仅供参考。
+
 ## 配置
 
 所有配置都是 Worker 环境变量（`wrangler.jsonc` 的 `vars`，或控制台里的 Variables）。

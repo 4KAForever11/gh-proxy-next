@@ -11,6 +11,7 @@
  */
 
 import { readConfig } from './config.js';
+import { recordVisit } from './visitors.js';
 import { extractRawTarget, parseTarget } from './router.js';
 import { proxyTarget, ProxyError } from './proxy.js';
 import { errorPage, htmlResponse, jsonResponse, landingPage } from './pages.js';
@@ -116,6 +117,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
   const path = url.pathname;
   const prefix = config.prefix;
 
+  if (path === `${prefix}visitors`) return recordVisit(request, env.VISITORS);
   if (method === 'OPTIONS') return preflight();
 
   // Health check: available at the root and under the mount prefix.

@@ -52,6 +52,40 @@ function readConfig(env = {}) {
 }
 __name(readConfig, "readConfig");
 
+// src/visitors.js
+var VisitorCounter = class {
+  static {
+    __name(this, "VisitorCounter");
+  }
+  constructor(state) {
+    this.sql = state.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS visitors (n INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL)");
+  }
+  async fetch(request) {
+    const id = request.headers.get("X-Visitor-Id");
+    this.sql.exec("INSERT OR IGNORE INTO visitors (id) VALUES (?)", id);
+    const { count } = this.sql.exec("SELECT MAX(n) AS count FROM visitors").one();
+    return Response.json({ count }, { headers: { "cache-control": "no-store" } });
+  }
+};
+async function recordVisit(request, namespace) {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+  const url = new URL(request.url);
+  if (request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
+  const id = request.headers.get("X-Visitor-Id");
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
+    return new Response(null, { status: 400 });
+  }
+  if (!namespace) return new Response(null, { status: 204 });
+  try {
+    const counter = namespace.getByName(url.host + url.pathname);
+    return await counter.fetch("https://counter.internal/", { headers: { "X-Visitor-Id": id } });
+  } catch {
+    return new Response(null, { status: 503 });
+  }
+}
+__name(recordVisit, "recordVisit");
+
 // src/router.js
 var ALLOWED_HOSTS = Object.freeze([
   "github.com",
@@ -489,7 +523,9 @@ pre{margin:0;background:color-mix(in oklab,var(--bg) 70%,var(--card));border:1px
 pre code{font-size:12.5px;white-space:pre}
 .clone p{font-size:12.5px;color:var(--muted);margin:10px 0 0}
 footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;color:var(--muted);font-size:12px}
-.repo{margin:12px 0 0;text-align:center;color:var(--muted);font-size:12px}
+.repo,.visitors{margin:12px 0 0;text-align:center;color:var(--muted);font-size:12px}
+.visitors strong{color:var(--ink);font-variant-numeric:tabular-nums}
+.visitors:not([hidden]) + .repo{margin-top:4px}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
 @media(max-width:640px){
   .grid{grid-template-columns:1fr}
@@ -589,6 +625,7 @@ function landingPage(prefix, version) {
     <span>MIT \xB7 <span data-i18n="footer.based">\u57FA\u4E8E</span> <a href="https://github.com/hunshcn/gh-proxy" rel="noopener noreferrer">hunshcn/gh-proxy</a></span>
     <span>v${versionHtml} \xB7 ${year}</span>
   </footer>
+  <p class="visitors" hidden><span data-i18n="footer.visitors">\u7D2F\u8BA1\u8BBF\u5BA2</span> \xB7 <strong id="visitor-count"></strong></p>
   <p class="repo"><span data-i18n="footer.repo">\u672C\u9879\u76EE\u6E90\u7801</span> \xB7 <a href="https://github.com/4KAForever11/gh-proxy-next" rel="noopener noreferrer">4KAForever11/gh-proxy-next</a></p>
 </div>
 <script>
@@ -612,7 +649,7 @@ function landingPage(prefix, version) {
       'features.clone.title':'git clone','features.clone.body':'\u652F\u6301 smart HTTP \u514B\u9686\uFF0C\u516C\u5F00\u4E0E\u79C1\u6709\u4ED3\u5E93\u90FD\u80FD\u8D70\u4EE3\u7406\u3002',
       'features.hosts.title':'\u53EA\u4EE3\u7406 GitHub','features.hosts.body':'\u4E25\u683C\u767D\u540D\u5355\uFF0C\u4E0D\u4F1A\u53D8\u6210\u5F00\u653E\u4EE3\u7406\uFF1B\u4E0D\u4FDD\u5B58\u4EFB\u4F55\u94FE\u63A5\u6216\u51ED\u636E\u3002',
       'clone.title':'\u547D\u4EE4\u884C\u514B\u9686','clone.private':'\u79C1\u6709\u4ED3\u5E93\u628A token \u653E\u5728\u4EE3\u7406\u57DF\u540D\u524D\uFF1Ahttps://TOKEN@\u2026/https://github.com/owner/repo.git',
-      'footer.based':'\u57FA\u4E8E','footer.repo':'\u672C\u9879\u76EE\u6E90\u7801',
+      'footer.based':'\u57FA\u4E8E','footer.visitors':'\u7D2F\u8BA1\u8BBF\u5BA2','footer.repo':'\u672C\u9879\u76EE\u6E90\u7801',
       'err.empty':'\u5148\u7C98\u8D34\u4E00\u4E2A GitHub \u94FE\u63A5\u3002','err.invalid':'\u8FD9\u4E0D\u662F\u4E00\u4E2A\u6709\u6548\u7684\u94FE\u63A5\u3002',
       'err.host':'\u53EA\u652F\u6301 GitHub \u57DF\u540D\uFF1Agithub.com\u3001raw.githubusercontent.com\u3001codeload.github.com\u3001gist.githubusercontent.com\u3002',
       'err.page':'\u8FD9\u662F GitHub \u7F51\u9875\uFF0C\u4E0D\u662F\u6587\u4EF6\u94FE\u63A5\u3002\u8BF7\u4F7F\u7528 releases/download\u3001archive\u3001blob \u6216 raw \u94FE\u63A5\u3002',
@@ -631,7 +668,7 @@ function landingPage(prefix, version) {
       'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
       'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
       'clone.title':'Clone from the command line','clone.private':'Private repositories: put the token before the proxy host: https://TOKEN@\u2026/https://github.com/owner/repo.git',
-      'footer.based':'based on','footer.repo':'Project source',
+      'footer.based':'based on','footer.visitors':'Unique visitors','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
       'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
       'err.page':'That is a GitHub web page, not a file. Use a releases/download, archive, blob or raw link.',
@@ -773,6 +810,25 @@ function landingPage(prefix, version) {
   try { localStorage.removeItem('gh-proxy-next:last'); } catch (e) {}
 
   applyLang();
+
+  async function showVisitors() {
+    var key = 'gh-proxy-next:visitor:' + PREFIX;
+    var id = localStorage.getItem(key);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(key, id);
+    }
+    var res = await fetch(PREFIX + 'visitors', {
+      method: 'POST', mode: 'same-origin', credentials: 'omit', headers: { 'X-Visitor-Id': id }
+    });
+    if (res.status !== 200) return;
+    var count = (await res.json()).count;
+    if (!Number.isSafeInteger(count) || count < 1) return;
+    var value = document.getElementById('visitor-count');
+    value.textContent = count.toLocaleString('en-US');
+    value.parentElement.hidden = false;
+  }
+  showVisitors().catch(function () {});
 
   fetch(PREFIX + 'healthz', { cache: 'no-store' })
     .then(function (res) { return res.ok ? res.json() : Promise.reject(new Error('bad status')); })
@@ -933,6 +989,7 @@ async function handleRequest(request, env = {}, deps = {}) {
   const headOnly = method === "HEAD";
   const path = url.pathname;
   const prefix = config.prefix;
+  if (path === `${prefix}visitors`) return recordVisit(request, env.VISITORS);
   if (method === "OPTIONS") return preflight();
   if (path === "/healthz" || path === `${prefix}healthz`) {
     if (method !== "GET" && method !== "HEAD") {
@@ -1059,5 +1116,6 @@ var index_default = {
   }
 };
 export {
+  VisitorCounter,
   index_default as default
 };

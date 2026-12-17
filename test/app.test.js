@@ -25,7 +25,7 @@ test('HEAD landing page has no body', async () => {
 
 test('landing page links the project repository below the footer', async () => {
   const html = await (await handleRequest(new Request('https://proxy.test/'), {})).text();
-  assert.match(html, /<\/footer>\s*<p class="repo">/);
+  assert.match(html, /<\/footer>\s*<p class="visitors" hidden>.*累计访客.*<\/p>\s*<p class="repo">/);
   assert.match(html, /href="https:\/\/github\.com\/4KAForever11\/gh-proxy-next"/);
 });
 
