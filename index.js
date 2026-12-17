@@ -107,6 +107,20 @@ var RAW_PAGE_PATH = /^\/[^/]+\/[^/]+\/raw\/(.+)$/;
 var GIT_PATH = /^\/[^/]+\/[^/]+?\/(info\/refs|git-upload-pack|git-receive-pack)$/;
 var CODELOAD_PATH = /^\/[^/]+\/[^/]+\/(?:zip|tar\.gz)\/.+/;
 var GIST_RAW_PATH = /^\/[^/]+\/[^/]+\/raw(?:\/.*)?$/;
+var PAGE_ROUTES = [
+  /^(?:|tags|branches|pulls|issues(?:\/\d+)?|pull\/\d+)$/,
+  /^(?:tree|blob)\/.+$/,
+  /^releases(?:\/latest|\/(?:tag|expanded_assets)\/.+)?$/,
+  /^(?:commits|wiki)(?:\/.+)?$|^commit\/[a-f0-9]+$/
+];
+function repositoryPath(path) {
+  const [, owner, repo, ...rest] = path.split("/");
+  if (!owner || !repo || repo.endsWith(".git")) return false;
+  if (/^(?:login|logout|settings|account|sessions|signup|orgs|marketplace|users|features|security|apps|topics|site)$/i.test(owner)) return false;
+  const route = rest.join("/").replace(/\/$/, "");
+  return PAGE_ROUTES.some((pattern) => pattern.test(route));
+}
+__name(repositoryPath, "repositoryPath");
 var OWNER_REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 function canonicalHost(hostname) {
   return hostname.toLowerCase().replace(/^www\./, "");
@@ -152,7 +166,7 @@ function parseTarget(rawPath, options = {}) {
       target = { href: original, host, mode: "asset", original };
     } else if (ARCHIVE_PATH.test(path)) {
       target = { href: original, host, mode: "archive", original };
-    } else if (BLOB_PATH.test(path)) {
+    } else if (BLOB_PATH.test(path) && url.searchParams.get("gh-view") !== "1") {
       target = {
         href: `https://raw.githubusercontent.com${path.replace(
           /^\/([^/]+)\/([^/]+)\/blob\//,
@@ -184,6 +198,10 @@ function parseTarget(rawPath, options = {}) {
         return { ok: false, reason: "shape", href: original, host };
       }
       target = { href: original, host, mode: "git", original };
+    } else if (!url.port && repositoryPath(path)) {
+      url.hostname = host;
+      url.searchParams.delete("gh-view");
+      target = { href: url.href, host, mode: "page", original };
     } else {
       return { ok: false, reason: "webpage", href: original, host };
     }
@@ -228,7 +246,8 @@ function parseTarget(rawPath, options = {}) {
     }
   }
   if (options.whitelist && options.whitelist.length) {
-    const allowed = options.whitelist.some((entry) => original.includes(entry));
+    const scope = host === "github.com" ? "/" + path.split("/").slice(1, 3).join("/").replace(/\.git$/, "") + "/" : original;
+    const allowed = options.whitelist.some((entry) => scope.includes(entry));
     if (!allowed) {
       return { ok: false, reason: "host", href: original, host };
     }
@@ -244,195 +263,6 @@ function extractRawTarget(requestUrl, prefix) {
   return rest;
 }
 __name(extractRawTarget, "extractRawTarget");
-
-// src/proxy.js
-var REDIRECT_STATUS = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
-var REQUEST_HEADER_ALLOWLIST = /* @__PURE__ */ new Set([
-  "accept",
-  "accept-language",
-  "content-type",
-  "git-protocol",
-  "if-match",
-  "if-modified-since",
-  "if-none-match",
-  "if-range",
-  "if-unmodified-since",
-  "range",
-  "user-agent"
-]);
-var HOP_BY_HOP = [
-  "connection",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade"
-];
-var STRIPPED_RESPONSE_HEADERS = [
-  ...HOP_BY_HOP,
-  "clear-site-data",
-  "content-security-policy",
-  "content-security-policy-report-only",
-  "public-key-pins",
-  "set-cookie",
-  "set-cookie2",
-  "strict-transport-security"
-];
-var ProxyError = class extends Error {
-  static {
-    __name(this, "ProxyError");
-  }
-  /**
-   * @param {'blocked-redirect'|'too-many-redirects'|'upstream'} code
-   * @param {string} message
-   * @param {number} [status]
-   */
-  constructor(code, message, status = 502) {
-    super(message);
-    this.name = "ProxyError";
-    this.code = code;
-    this.status = status;
-  }
-};
-function buildUpstreamHeaders(request, target) {
-  const source = request.headers;
-  const headers = new Headers();
-  for (const name of REQUEST_HEADER_ALLOWLIST) {
-    const value = source.get(name);
-    if (value !== null) headers.set(name, value);
-  }
-  if (target.mode === "git") {
-    const authorization = source.get("authorization");
-    if (authorization !== null) headers.set("authorization", authorization);
-  }
-  headers.delete("accept-encoding");
-  return headers;
-}
-__name(buildUpstreamHeaders, "buildUpstreamHeaders");
-function buildResponseHeaders(upstream, requestOrigin, prefix) {
-  const headers = new Headers(upstream.headers);
-  for (const name of STRIPPED_RESPONSE_HEADERS) headers.delete(name);
-  headers.set("access-control-allow-origin", "*");
-  headers.set("access-control-expose-headers", "*");
-  headers.set("x-gh-proxy", "next");
-  const location = headers.get("location");
-  if (location) {
-    headers.set("location", rewriteLocation(location, requestOrigin, prefix));
-  }
-  return headers;
-}
-__name(buildResponseHeaders, "buildResponseHeaders");
-function rewriteLocation(location, requestOrigin, prefix) {
-  try {
-    const url = new URL(location, requestOrigin);
-    if (!isAllowedHost(url.hostname)) return location;
-    return `${requestOrigin}${prefix}${url.href}`;
-  } catch {
-    return location;
-  }
-}
-__name(rewriteLocation, "rewriteLocation");
-function isRedirect(status) {
-  return REDIRECT_STATUS.has(status);
-}
-__name(isRedirect, "isRedirect");
-function isNullBodyStatus(status) {
-  return status === 204 || status === 205 || status === 304;
-}
-__name(isNullBodyStatus, "isNullBodyStatus");
-async function fetchWithRetry(fetchImpl, url, init, retries) {
-  let lastError;
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
-    try {
-      return await fetchImpl(url, init);
-    } catch (error) {
-      lastError = error;
-      if (attempt < retries) {
-        await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
-      }
-    }
-  }
-  throw lastError;
-}
-__name(fetchWithRetry, "fetchWithRetry");
-async function proxyTarget(request, target, config, deps = {}) {
-  const fetchImpl = deps.fetch ?? globalThis.fetch;
-  const requestOrigin = new URL(request.url).origin;
-  const method = request.method.toUpperCase();
-  if (!["GET", "HEAD", "POST"].includes(method)) {
-    return new Response("Method Not Allowed", {
-      status: 405,
-      headers: { allow: "GET, HEAD, POST, OPTIONS", "content-type": "text/plain; charset=utf-8" }
-    });
-  }
-  const headers = buildUpstreamHeaders(request, target);
-  let body = method === "GET" || method === "HEAD" ? void 0 : request.body;
-  let currentUrl = new URL(target.href);
-  let currentMethod = method;
-  const signal = config.timeoutMs > 0 && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(config.timeoutMs) : void 0;
-  let upstream;
-  const retries = body === void 0 ? 1 : 0;
-  for (let hop = 0; hop <= config.maxRedirects; hop += 1) {
-    try {
-      upstream = await fetchWithRetry(fetchImpl, currentUrl.href, {
-        method: currentMethod,
-        headers,
-        body,
-        redirect: "manual",
-        signal
-      }, retries);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new ProxyError("upstream", message);
-    }
-    if (!isRedirect(upstream.status)) break;
-    const location = upstream.headers.get("location");
-    if (!location) break;
-    let nextUrl;
-    try {
-      nextUrl = new URL(location, currentUrl);
-    } catch {
-      throw new ProxyError("blocked-redirect", `Invalid upstream redirect: ${location}`);
-    }
-    if (!isAllowedHost(nextUrl.hostname)) {
-      throw new ProxyError(
-        "blocked-redirect",
-        `Upstream redirected to a host outside the allowlist: ${nextUrl.hostname}`
-      );
-    }
-    if (body !== void 0 && (upstream.status === 307 || upstream.status === 308)) {
-      break;
-    }
-    if (upstream.status === 303 || (upstream.status === 301 || upstream.status === 302) && currentMethod === "POST") {
-      currentMethod = "GET";
-      body = void 0;
-      headers.delete("content-type");
-    }
-    currentUrl = nextUrl;
-    if (upstream.body) {
-      try {
-        await upstream.body.cancel();
-      } catch {
-      }
-    }
-    if (hop === config.maxRedirects) {
-      throw new ProxyError("too-many-redirects", `More than ${config.maxRedirects} redirects`);
-    }
-  }
-  if (!upstream) {
-    throw new ProxyError("upstream", "No upstream response");
-  }
-  const responseHeaders = buildResponseHeaders(upstream, requestOrigin, config.prefix);
-  const nullBody = currentMethod === "HEAD" || isNullBodyStatus(upstream.status) || upstream.body === null;
-  return new Response(nullBody ? null : upstream.body, {
-    status: upstream.status,
-    statusText: upstream.statusText,
-    headers: responseHeaders
-  });
-}
-__name(proxyTarget, "proxyTarget");
 
 // src/pages.js
 function escapeHtml(value) {
@@ -545,7 +375,7 @@ function landingPage(prefix, version, hasCounter = false) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>GitHub \u6587\u4EF6\u52A0\u901F \xB7 gh-proxy-next</title>
+<title>GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F \xB7 gh-proxy-next</title>
 <meta name="description" content="Release \u9644\u4EF6\u3001\u6E90\u7801\u5305\u3001raw \u6587\u4EF6\u4E0E git clone \u7684 GitHub \u52A0\u901F\u4EE3\u7406\uFF0C\u90E8\u7F72\u5728 Cloudflare Workers\u3002">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f766e'/%3E%3Cpath d='M10 22 22 10M13 10h9v9' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
 <style>${SHARED_CSS}</style>
@@ -565,15 +395,15 @@ function landingPage(prefix, version, hasCounter = false) {
 
   <main>
     <p class="eyebrow" data-i18n="eyebrow">Cloudflare Workers \xB7 \u5F00\u6E90</p>
-    <h1 data-i18n="title">GitHub \u6587\u4EF6\u52A0\u901F</h1>
-    <p class="lede" data-i18n="lede">Release \u9644\u4EF6\u3001\u6E90\u7801\u538B\u7F29\u5305\u3001raw \u6587\u4EF6\u4E0E git clone\uFF0C\u4E00\u6761\u94FE\u63A5\u76F4\u63A5\u52A0\u901F\u3002</p>
+    <h1 data-i18n="title">GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F</h1>
+    <p class="lede" data-i18n="lede">\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002</p>
 
     <form id="form" novalidate>
       <label class="sr-only" for="url">GitHub URL</label>
       <div class="field">
         <input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
                data-i18n-placeholder="placeholder"
-               placeholder="https://github.com/owner/repo/releases/download/v1.0/app.zip">
+               placeholder="https://github.com/owner/repo">
         <button type="submit" class="primary" data-i18n="action.generate">\u751F\u6210\u94FE\u63A5</button>
       </div>
       <p class="hint" id="hint" role="status" aria-live="polite"></p>
@@ -592,6 +422,7 @@ function landingPage(prefix, version, hasCounter = false) {
     <section class="examples">
       <h2 data-i18n="examples.title">\u8BD5\u8BD5\u8FD9\u4E9B</h2>
       <div class="chips" id="chips">
+        <button class="chip" type="button" data-url="https://github.com/4KAForever11/gh-proxy-next" data-i18n="examples.repo">\u4ED3\u5E93\u4E3B\u9875</button>
         <button class="chip" type="button" data-url="https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip" data-i18n="examples.release">Release \u9644\u4EF6</button>
         <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" data-i18n="examples.archive">\u6E90\u7801\u5305</button>
         <button class="chip" type="button" data-url="https://raw.githubusercontent.com/octocat/Hello-World/master/README" data-i18n="examples.raw">raw \u6587\u4EF6</button>
@@ -639,12 +470,12 @@ function landingPage(prefix, version, hasCounter = false) {
   var I18N = {
     zh: {
       'status.checking':'\u68C0\u6D4B\u4E2D','status.ok':'\u670D\u52A1\u6B63\u5E38','status.fail':'\u72B6\u6001\u672A\u77E5',
-      'eyebrow':'Cloudflare Workers \xB7 \u5F00\u6E90','title':'GitHub \u6587\u4EF6\u52A0\u901F',
-      'lede':'Release \u9644\u4EF6\u3001\u6E90\u7801\u538B\u7F29\u5305\u3001raw \u6587\u4EF6\u4E0E git clone\uFF0C\u4E00\u6761\u94FE\u63A5\u76F4\u63A5\u52A0\u901F\u3002',
-      'placeholder':'https://github.com/owner/repo/releases/download/v1.0/app.zip',
+      'eyebrow':'Cloudflare Workers \xB7 \u5F00\u6E90','title':'GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F',
+      'lede':'\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002',
+      'placeholder':'https://github.com/owner/repo',
       'action.generate':'\u751F\u6210\u94FE\u63A5','result.ready':'\u52A0\u901F\u94FE\u63A5\u5DF2\u751F\u6210','action.copy':'\u590D\u5236','action.open':'\u6253\u5F00',
       'result.tip':'\u4E5F\u53EF\u4EE5\u76F4\u63A5\u628A\u5B83\u4EA4\u7ED9 aria2\u3001curl \u6216\u6D4F\u89C8\u5668\u4E0B\u8F7D\u3002',
-      'examples.title':'\u8BD5\u8BD5\u8FD9\u4E9B','examples.release':'Release \u9644\u4EF6','examples.archive':'\u6E90\u7801\u5305','examples.raw':'raw \u6587\u4EF6','examples.blob':'blob \u9875\u9762',
+      'examples.repo':'\u4ED3\u5E93\u4E3B\u9875','mode.page':'\u4ED3\u5E93\u7F51\u9875','examples.title':'\u8BD5\u8BD5\u8FD9\u4E9B','examples.release':'Release \u9644\u4EF6','examples.archive':'\u6E90\u7801\u5305','examples.raw':'raw \u6587\u4EF6','examples.blob':'blob \u9875\u9762',
       'features.stream.title':'\u6D41\u5F0F\u8F6C\u53D1','features.stream.body':'\u4E0D\u843D\u5730\u3001\u4E0D\u6539\u5199\u5185\u5BB9\uFF0C\u652F\u6301 Range \u65AD\u70B9\u7EED\u4F20\u548C\u5927\u6587\u4EF6\u3002',
       'features.clone.title':'git clone','features.clone.body':'\u652F\u6301 smart HTTP \u514B\u9686\uFF0C\u516C\u5F00\u4E0E\u79C1\u6709\u4ED3\u5E93\u90FD\u80FD\u8D70\u4EE3\u7406\u3002',
       'features.hosts.title':'\u53EA\u4EE3\u7406 GitHub','features.hosts.body':'\u4E25\u683C\u767D\u540D\u5355\uFF0C\u4E0D\u4F1A\u53D8\u6210\u5F00\u653E\u4EE3\u7406\uFF1B\u4E0D\u4FDD\u5B58\u4EFB\u4F55\u94FE\u63A5\u6216\u51ED\u636E\u3002',
@@ -652,18 +483,18 @@ function landingPage(prefix, version, hasCounter = false) {
       'footer.based':'\u57FA\u4E8E','footer.visitors':'\u7D2F\u8BA1\u8BBF\u5BA2','footer.repo':'\u672C\u9879\u76EE\u6E90\u7801',
       'err.empty':'\u5148\u7C98\u8D34\u4E00\u4E2A GitHub \u94FE\u63A5\u3002','err.invalid':'\u8FD9\u4E0D\u662F\u4E00\u4E2A\u6709\u6548\u7684\u94FE\u63A5\u3002',
       'err.host':'\u53EA\u652F\u6301 GitHub \u57DF\u540D\uFF1Agithub.com\u3001raw.githubusercontent.com\u3001codeload.github.com\u3001gist.githubusercontent.com\u3002',
-      'err.page':'\u8FD9\u662F GitHub \u7F51\u9875\uFF0C\u4E0D\u662F\u6587\u4EF6\u94FE\u63A5\u3002\u8BF7\u4F7F\u7528 releases/download\u3001archive\u3001blob \u6216 raw \u94FE\u63A5\u3002',
+      'err.page':'\u8BF7\u7C98\u8D34\u516C\u5F00\u4ED3\u5E93\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002',
       'err.push':'\u4E0D\u652F\u6301 push\uFF0C\u53EA\u63D0\u4F9B\u53EA\u8BFB\u4EE3\u7406\u3002','err.generic':'\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u3002',
       'copied':'\u5DF2\u590D\u5236','copy.failed':'\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u3002','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     },
     en: {
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
-      'eyebrow':'Cloudflare Workers \xB7 open source','title':'GitHub file accelerator',
-      'lede':'Release assets, source archives, raw files and git clone \u2014 one link, straight through.',
-      'placeholder':'https://github.com/owner/repo/releases/download/v1.0/app.zip',
+      'eyebrow':'Cloudflare Workers \xB7 open source','title':'GitHub repository & file proxy',
+      'lede':'Browse public repositories, download releases and source archives, or use raw files and git clone.',
+      'placeholder':'https://github.com/owner/repo',
       'action.generate':'Get link','result.ready':'Your accelerated link','action.copy':'Copy','action.open':'Open',
       'result.tip':'Paste it into aria2, curl or any browser.',
-      'examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
+      'examples.repo':'Repository','mode.page':'REPO','examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
       'features.stream.title':'Streamed','features.stream.body':'No buffering or rewriting. Range requests and large files work.',
       'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
       'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
@@ -671,7 +502,7 @@ function landingPage(prefix, version, hasCounter = false) {
       'footer.based':'based on','footer.visitors':'Unique visitors','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
       'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
-      'err.page':'That is a GitHub web page, not a file. Use a releases/download, archive, blob or raw link.',
+      'err.page':'Enter a public repository, directory, release or file URL.',
       'err.push':'Push is not supported; this proxy is read-only.','err.generic':'Could not build the link. Check the URL.',
       'copied':'Copied','copy.failed':'Copy failed \u2014 select it manually.','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     }
@@ -720,21 +551,21 @@ function landingPage(prefix, version, hasCounter = false) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(t('err.invalid'));
     var host = url.hostname.toLowerCase().replace(/^www\\./, '');
     if (HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
-    if (host === 'github.com' && !/\\/(?:releases\\/(?:download|latest\\/download)\\/|archive\\/|blob\\/|raw\\/|(?:info\\/refs|git-upload-pack)$)/.test(url.pathname)) {
+    if (url.username || url.password || url.port) throw new Error(t('err.invalid'));
+    if (host === 'github.com' && !/^\\/[^/]+\\/[^/]+(?:\\/|$)/.test(url.pathname)) {
       throw new Error(t('err.page'));
     }
     url.protocol = 'https:';
-    url.hash = '';
     return ORIGIN + PREFIX + url.href;
   }
 
   function modeFor(href) {
-    if (/\\/releases\\//.test(href)) return 'asset';
+    if (/\\/releases\\/(?:latest\\/)?download\\//.test(href)) return 'asset';
     if (/\\/archive\\//.test(href)) return 'archive';
     if (/(?:raw\\.githubusercontent\\.com|\\/blob\\/|\\/raw\\/)/.test(href)) return 'raw';
     if (/(?:info\\/refs|git-upload-pack)/.test(href)) return 'git';
     if (/gist/.test(href)) return 'gist';
-    return 'other';
+    return href.includes('://github.com/') ? 'page' : 'other';
   }
 
   function showResult(link) {
@@ -932,6 +763,318 @@ function htmlResponse(body, status = 200) {
 }
 __name(htmlResponse, "htmlResponse");
 
+// src/web.js
+var assetHosts = /* @__PURE__ */ new Set([
+  "github.githubassets.com",
+  "avatars.githubusercontent.com",
+  "camo.githubusercontent.com",
+  "opengraph.githubassets.com"
+]);
+function readOnly(request) {
+  if (request.method === "GET" || request.method === "HEAD") return null;
+  return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+}
+__name(readOnly, "readOnly");
+function assetUrl(url) {
+  return url.protocol === "https:" && !url.port && !url.username && !url.password && assetHosts.has(url.hostname) && (url.hostname !== "github.githubassets.com" || url.pathname.startsWith("/assets/"));
+}
+__name(assetUrl, "assetUrl");
+async function staticAsset(request, path, fetcher = fetch) {
+  const denied = readOnly(request);
+  if (denied) return denied;
+  const url = URL.parse("https://" + path);
+  if (!url || !assetUrl(url)) return new Response(null, { status: 404 });
+  const upstream = await fetcher(url.href, { redirect: "manual", method: request.method });
+  const type = upstream.headers.get("content-type") || "";
+  if (!upstream.ok || !/^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i.test(type)) {
+    return new Response(null, { status: 404 });
+  }
+  return new Response(upstream.body, { headers: {
+    "content-type": type,
+    "cache-control": "public, max-age=86400",
+    "content-security-policy": "default-src 'none'; sandbox",
+    "x-content-type-options": "nosniff"
+  } });
+}
+__name(staticAsset, "staticAsset");
+function webLink(value, base, config, resource = false) {
+  if (!value || value.startsWith("#")) return value;
+  const url = URL.parse(value.replaceAll("&amp;", "&"), base);
+  if (!url || url.username || url.password || url.port || !["http:", "https:"].includes(url.protocol)) return null;
+  if (assetUrl(url)) return config.prefix + "_static/" + url.host + url.pathname + url.search;
+  if (url.hostname === "github.com" && /^\/[^/]+\/[^/]+\/blob\//.test(url.pathname) && !resource) {
+    url.searchParams.set("gh-view", "1");
+  }
+  const parsed = parseTarget(url.href, config);
+  if (parsed.ok && parsed.target.mode !== "git") return config.prefix + url.href;
+  return resource ? null : url.href;
+}
+__name(webLink, "webLink");
+async function repositoryPage(request, href, config, fetcher = fetch) {
+  const denied = readOnly(request);
+  if (denied) return denied;
+  const upstream = await fetcher(href, {
+    method: request.method,
+    redirect: "manual",
+    headers: { accept: "text/html", "user-agent": "gh-proxy-next" }
+  });
+  const location = upstream.headers.get("location");
+  if (location && upstream.status >= 300 && upstream.status < 400) {
+    const next = webLink(location, href, config);
+    if (!next?.startsWith(config.prefix + "https://github.com/")) {
+      return new Response("Unsupported GitHub redirect", { status: 502 });
+    }
+    return new Response(null, { status: 302, headers: { location: next } });
+  }
+  if (!/^text\/html\b/i.test(upstream.headers.get("content-type") || "")) {
+    return new Response(null, { status: upstream.ok ? 502 : upstream.status });
+  }
+  const headers = {
+    "content-type": "text/html; charset=utf-8",
+    "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-same-origin allow-downloads",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "cache-control": "public, max-age=30",
+    "x-robots-tag": "noindex, nofollow"
+  };
+  const response = new Response(upstream.body, { status: upstream.status, headers });
+  if (request.method === "HEAD") return response;
+  const path = new URL(href).pathname;
+  const repo = path.split("/").slice(1, 3).join("/");
+  const root = escapeHtml(config.prefix + "https://github.com/" + repo);
+  const rawPath = path.slice(repo.length + 1).replace(/^\/blob\//, "/raw/");
+  const raw = rawPath.startsWith("/raw/") ? `<a href="${root}${escapeHtml(rawPath)}">Raw</a>` : "";
+  const bar = `<nav style="display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;align-items:center;border-bottom:1px solid #8885;font:14px system-ui;overflow-wrap:anywhere">
+    <a href="${escapeHtml(config.prefix)}">gh-proxy / \u53EA\u8BFB</a><strong><a href="${root}">${repo}</a></strong>
+    <a href="${root}/releases">Releases</a><a href="${root}/issues">Issues</a>
+    <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>`;
+  function rewrite(element, attr, resource) {
+    const link = webLink(element.getAttribute(attr), href, config, resource);
+    if (link) element.setAttribute(attr, link);
+    else element.removeAttribute(attr);
+  }
+  __name(rewrite, "rewrite");
+  const rewriter = new HTMLRewriter().on('script,base,iframe,object,embed,meta[http-equiv],header[role="banner"],header.GlobalNav,dialog,input,textarea', { element(el) {
+    el.remove();
+  } }).on("form", { element(el) {
+    el.removeAndKeepContent();
+  } }).on("link", { element(el) {
+    if (el.getAttribute("rel") !== "stylesheet") return el.remove();
+    rewrite(el, "href", true);
+  } }).on("a[href]", { element(el) {
+    el.removeAttribute("ping");
+    el.removeAttribute("target");
+    rewrite(el, "href", false);
+  } }).on("img,source", { element(el) {
+    el.removeAttribute("srcset");
+    rewrite(el, "src", true);
+  } }).on("include-fragment[src]", { element(el) {
+    const src = el.getAttribute("src");
+    if (!src.includes("/releases/expanded_assets/")) return el.remove();
+    const link = webLink(src, href, config);
+    if (!link) return el.remove();
+    el.replace(`<a href="${escapeHtml(link)}">\u67E5\u770B\u4E0B\u8F7D\u9644\u4EF6 / Assets</a>`, { html: true });
+  } }).on("body", { element(el) {
+    el.prepend(bar, { html: true });
+  } });
+  if (path.startsWith("/" + repo + "/releases/expanded_assets/")) {
+    rewriter.onDocument({ end(end) {
+      end.append(bar, { html: true });
+    } });
+  }
+  return rewriter.transform(response);
+}
+__name(repositoryPage, "repositoryPage");
+
+// src/proxy.js
+var REDIRECT_STATUS = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
+var REQUEST_HEADER_ALLOWLIST = /* @__PURE__ */ new Set([
+  "accept",
+  "accept-language",
+  "content-type",
+  "git-protocol",
+  "if-match",
+  "if-modified-since",
+  "if-none-match",
+  "if-range",
+  "if-unmodified-since",
+  "range",
+  "user-agent"
+]);
+var HOP_BY_HOP = [
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade"
+];
+var STRIPPED_RESPONSE_HEADERS = [
+  ...HOP_BY_HOP,
+  "clear-site-data",
+  "content-security-policy",
+  "content-security-policy-report-only",
+  "public-key-pins",
+  "set-cookie",
+  "set-cookie2",
+  "strict-transport-security"
+];
+var ProxyError = class extends Error {
+  static {
+    __name(this, "ProxyError");
+  }
+  /**
+   * @param {'blocked-redirect'|'too-many-redirects'|'upstream'} code
+   * @param {string} message
+   * @param {number} [status]
+   */
+  constructor(code, message, status = 502) {
+    super(message);
+    this.name = "ProxyError";
+    this.code = code;
+    this.status = status;
+  }
+};
+function buildUpstreamHeaders(request, target) {
+  const source = request.headers;
+  const headers = new Headers();
+  for (const name of REQUEST_HEADER_ALLOWLIST) {
+    const value = source.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  if (target.mode === "git") {
+    const authorization = source.get("authorization");
+    if (authorization !== null) headers.set("authorization", authorization);
+  }
+  headers.delete("accept-encoding");
+  return headers;
+}
+__name(buildUpstreamHeaders, "buildUpstreamHeaders");
+function buildResponseHeaders(upstream, requestOrigin, prefix) {
+  const headers = new Headers(upstream.headers);
+  for (const name of STRIPPED_RESPONSE_HEADERS) headers.delete(name);
+  headers.set("access-control-allow-origin", "*");
+  headers.set("access-control-expose-headers", "*");
+  headers.set("x-gh-proxy", "next");
+  const location = headers.get("location");
+  if (location) {
+    headers.set("location", rewriteLocation(location, requestOrigin, prefix));
+  }
+  return headers;
+}
+__name(buildResponseHeaders, "buildResponseHeaders");
+function rewriteLocation(location, requestOrigin, prefix) {
+  try {
+    const url = new URL(location, requestOrigin);
+    if (!isAllowedHost(url.hostname)) return location;
+    return `${requestOrigin}${prefix}${url.href}`;
+  } catch {
+    return location;
+  }
+}
+__name(rewriteLocation, "rewriteLocation");
+function isRedirect(status) {
+  return REDIRECT_STATUS.has(status);
+}
+__name(isRedirect, "isRedirect");
+function isNullBodyStatus(status) {
+  return status === 204 || status === 205 || status === 304;
+}
+__name(isNullBodyStatus, "isNullBodyStatus");
+async function fetchWithRetry(fetchImpl, url, init, retries) {
+  let lastError;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      return await fetchImpl(url, init);
+    } catch (error) {
+      lastError = error;
+      if (attempt < retries) {
+        await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastError;
+}
+__name(fetchWithRetry, "fetchWithRetry");
+async function proxyTarget(request, target, config, deps = {}) {
+  const fetchImpl = deps.fetch ?? globalThis.fetch;
+  const requestOrigin = new URL(request.url).origin;
+  const method = request.method.toUpperCase();
+  if (!["GET", "HEAD", "POST"].includes(method)) {
+    return new Response("Method Not Allowed", {
+      status: 405,
+      headers: { allow: "GET, HEAD, POST, OPTIONS", "content-type": "text/plain; charset=utf-8" }
+    });
+  }
+  const headers = buildUpstreamHeaders(request, target);
+  let body = method === "GET" || method === "HEAD" ? void 0 : request.body;
+  let currentUrl = new URL(target.href);
+  let currentMethod = method;
+  const signal = config.timeoutMs > 0 && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal ? AbortSignal.timeout(config.timeoutMs) : void 0;
+  let upstream;
+  const retries = body === void 0 ? 1 : 0;
+  for (let hop = 0; hop <= config.maxRedirects; hop += 1) {
+    try {
+      upstream = await fetchWithRetry(fetchImpl, currentUrl.href, {
+        method: currentMethod,
+        headers,
+        body,
+        redirect: "manual",
+        signal
+      }, retries);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new ProxyError("upstream", message);
+    }
+    if (!isRedirect(upstream.status)) break;
+    const location = upstream.headers.get("location");
+    if (!location) break;
+    let nextUrl;
+    try {
+      nextUrl = new URL(location, currentUrl);
+    } catch {
+      throw new ProxyError("blocked-redirect", `Invalid upstream redirect: ${location}`);
+    }
+    if (!isAllowedHost(nextUrl.hostname)) {
+      throw new ProxyError(
+        "blocked-redirect",
+        `Upstream redirected to a host outside the allowlist: ${nextUrl.hostname}`
+      );
+    }
+    if (body !== void 0 && (upstream.status === 307 || upstream.status === 308)) {
+      break;
+    }
+    if (upstream.status === 303 || (upstream.status === 301 || upstream.status === 302) && currentMethod === "POST") {
+      currentMethod = "GET";
+      body = void 0;
+      headers.delete("content-type");
+    }
+    currentUrl = nextUrl;
+    if (upstream.body) {
+      try {
+        await upstream.body.cancel();
+      } catch {
+      }
+    }
+    if (hop === config.maxRedirects) {
+      throw new ProxyError("too-many-redirects", `More than ${config.maxRedirects} redirects`);
+    }
+  }
+  if (!upstream) {
+    throw new ProxyError("upstream", "No upstream response");
+  }
+  const responseHeaders = buildResponseHeaders(upstream, requestOrigin, config.prefix);
+  const nullBody = currentMethod === "HEAD" || isNullBodyStatus(upstream.status) || upstream.body === null;
+  return new Response(nullBody ? null : upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: responseHeaders
+  });
+}
+__name(proxyTarget, "proxyTarget");
+
 // src/app.js
 var PREFLIGHT_HEADERS = {
   "access-control-allow-origin": "*",
@@ -965,8 +1108,8 @@ function describeFailure(failure) {
     case "webpage":
       return {
         status: 400,
-        title: "\u8FD9\u662F\u7F51\u9875\uFF0C\u4E0D\u662F\u6587\u4EF6",
-        message: "\u4F60\u7C98\u8D34\u7684\u662F GitHub \u9875\u9762\u94FE\u63A5\u3002\u8BF7\u4F7F\u7528 releases/download\u3001archive\u3001blob \u6216 raw \u94FE\u63A5\uFF1B\u672C\u9879\u76EE\u4E0D\u662F\u7F51\u9875\u4EE3\u7406\u3002"
+        title: "\u6682\u4E0D\u652F\u6301\u6B64\u9875\u9762",
+        message: "\u8BF7\u4F7F\u7528\u516C\u5F00\u4ED3\u5E93\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002\u767B\u5F55\u548C\u4FEE\u6539\u64CD\u4F5C\u8BF7\u524D\u5F80 GitHub\u3002"
       };
     case "push":
       return {
@@ -1066,6 +1209,9 @@ async function handleRequest(request, env = {}, deps = {}) {
   if (!rawTarget) {
     return fail(config, { status: 404, title: "\u8DEF\u5F84\u4E0D\u5B58\u5728", message: "\u6CA1\u6709\u627E\u5230\u8981\u4EE3\u7406\u7684 GitHub \u94FE\u63A5\u3002" }, headOnly);
   }
+  if (rawTarget.startsWith("_static/")) {
+    return staticAsset(request, rawTarget.slice(8), deps.fetch);
+  }
   const parsed = parseTarget(rawTarget, { whitelist: config.whitelist });
   if (!parsed.ok) {
     const described = describeFailure(parsed);
@@ -1077,6 +1223,9 @@ async function handleRequest(request, env = {}, deps = {}) {
     return fail(config, { ...described, originalUrl: parsed.href }, headOnly);
   }
   try {
+    if (parsed.target.mode === "page") {
+      return await repositoryPage(request, parsed.target.href, config, deps.fetch);
+    }
     return await proxyTarget(request, parsed.target, config, deps);
   } catch (error) {
     if (error instanceof ProxyError) {

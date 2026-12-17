@@ -4,6 +4,62 @@ import assert from 'node:assert/strict';
 import { buildUpstreamHeaders, proxyTarget, ProxyError, rewriteLocation } from '../src/proxy.js';
 import { parseTarget } from '../src/router.js';
 import { readConfig } from '../src/config.js';
+import { handleRequest } from '../src/app.js';
+import { webLink } from '../src/web.js';
+
+const repository = 'https://github.com/owner/repo';
+
+test('repository navigation preserves mount, hash and download semantics', () => {
+  const mounted = readConfig({ PREFIX: '/gh/' });
+  const link = value => webLink(value, repository, mounted);
+  assert.equal(link('/owner/repo/tree/main/src'), '/gh/' + repository + '/tree/main/src');
+  assert.equal(link('/owner/repo/blob/main/a.js#L7'), '/gh/' + repository + '/blob/main/a.js?gh-view=1#L7');
+  assert.equal(link('/owner/repo/releases/download/v1/a.zip'), '/gh/' + repository + '/releases/download/v1/a.zip');
+  assert.equal(link('#usage'), '#usage');
+  assert.equal(link('https://example.org/docs'), 'https://example.org/docs');
+  assert.equal(link('javascript:void(0)'), null);
+  assert.equal(link('https://github.githubassets.com/assets/primer.css'), '/gh/_static/github.githubassets.com/assets/primer.css');
+});
+
+test('public HTML requests omit cookies and authorization and validate redirects', async () => {
+  const request = new Request('https://proxy.test/gh/' + repository, {
+    headers: { authorization: 'unused', cookie: 'unused' },
+  });
+  const run = location => handleRequest(request, { PREFIX: '/gh/', WHITELIST: '/owner/repo/' }, {
+    fetch: async (url, init) => {
+      assert.equal(url, repository);
+      assert.equal(init.redirect, 'manual');
+      const headers = new Headers(init.headers);
+      assert.equal(headers.has('cookie'), false);
+      assert.equal(headers.has('authorization'), false);
+      return new Response(null, { status: 301, headers: { location } });
+    },
+  });
+  const redirect = await run('/owner/repo/tree/main');
+  assert.equal(redirect.headers.get('location'), '/gh/' + repository + '/tree/main');
+  assert.equal((await run('https://example.org')).status, 502);
+  assert.equal((await run('/other/repo')).status, 502);
+});
+
+test('repository pages and static resources only support read access', async () => {
+  const run = (path, method) => handleRequest(new Request('https://proxy.test/' + path, { method }), {}, {
+    fetch: async () => { throw new Error('unexpected upstream call'); },
+  });
+  assert.equal((await run(repository, 'POST')).status, 405);
+  assert.equal((await run('_static/avatars.githubusercontent.com/u/1', 'POST')).status, 405);
+  assert.equal((await run('_static/example.org/test.css', 'GET')).status, 404);
+});
+
+test('assets use a restricted content type and drop upstream cookies', async () => {
+  const run = type => handleRequest(new Request('https://proxy.test/_static/github.githubassets.com/assets/test.css'), {}, {
+    fetch: async () => new Response('body{}', { headers: { 'content-type': type, 'set-cookie': 'unused' } }),
+  });
+  assert.equal((await run('text/html')).status, 404);
+  const css = await run('text/css; charset=utf-8');
+  assert.equal(css.status, 200);
+  assert.equal(css.headers.has('set-cookie'), false);
+  assert.equal(await css.text(), 'body{}');
+});
 
 const config = readConfig({});
 

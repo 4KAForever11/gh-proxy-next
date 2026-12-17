@@ -140,7 +140,7 @@ export function landingPage(prefix, version, hasCounter = false) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>GitHub 文件加速 · gh-proxy-next</title>
+<title>GitHub 仓库与文件加速 · gh-proxy-next</title>
 <meta name="description" content="Release 附件、源码包、raw 文件与 git clone 的 GitHub 加速代理，部署在 Cloudflare Workers。">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f766e'/%3E%3Cpath d='M10 22 22 10M13 10h9v9' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
 <style>${SHARED_CSS}</style>
@@ -160,15 +160,15 @@ export function landingPage(prefix, version, hasCounter = false) {
 
   <main>
     <p class="eyebrow" data-i18n="eyebrow">Cloudflare Workers · 开源</p>
-    <h1 data-i18n="title">GitHub 文件加速</h1>
-    <p class="lede" data-i18n="lede">Release 附件、源码压缩包、raw 文件与 git clone，一条链接直接加速。</p>
+    <h1 data-i18n="title">GitHub 仓库与文件加速</h1>
+    <p class="lede" data-i18n="lede">浏览公开仓库、下载 Release 附件与源码，支持 raw 文件和 git clone。</p>
 
     <form id="form" novalidate>
       <label class="sr-only" for="url">GitHub URL</label>
       <div class="field">
         <input id="url" name="url" type="text" inputmode="url" autocomplete="off" spellcheck="false"
                data-i18n-placeholder="placeholder"
-               placeholder="https://github.com/owner/repo/releases/download/v1.0/app.zip">
+               placeholder="https://github.com/owner/repo">
         <button type="submit" class="primary" data-i18n="action.generate">生成链接</button>
       </div>
       <p class="hint" id="hint" role="status" aria-live="polite"></p>
@@ -187,6 +187,7 @@ export function landingPage(prefix, version, hasCounter = false) {
     <section class="examples">
       <h2 data-i18n="examples.title">试试这些</h2>
       <div class="chips" id="chips">
+        <button class="chip" type="button" data-url="https://github.com/4KAForever11/gh-proxy-next" data-i18n="examples.repo">仓库主页</button>
         <button class="chip" type="button" data-url="https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip" data-i18n="examples.release">Release 附件</button>
         <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" data-i18n="examples.archive">源码包</button>
         <button class="chip" type="button" data-url="https://raw.githubusercontent.com/octocat/Hello-World/master/README" data-i18n="examples.raw">raw 文件</button>
@@ -234,12 +235,12 @@ export function landingPage(prefix, version, hasCounter = false) {
   var I18N = {
     zh: {
       'status.checking':'检测中','status.ok':'服务正常','status.fail':'状态未知',
-      'eyebrow':'Cloudflare Workers · 开源','title':'GitHub 文件加速',
-      'lede':'Release 附件、源码压缩包、raw 文件与 git clone，一条链接直接加速。',
-      'placeholder':'https://github.com/owner/repo/releases/download/v1.0/app.zip',
+      'eyebrow':'Cloudflare Workers · 开源','title':'GitHub 仓库与文件加速',
+      'lede':'浏览公开仓库、下载 Release 附件与源码，支持 raw 文件和 git clone。',
+      'placeholder':'https://github.com/owner/repo',
       'action.generate':'生成链接','result.ready':'加速链接已生成','action.copy':'复制','action.open':'打开',
       'result.tip':'也可以直接把它交给 aria2、curl 或浏览器下载。',
-      'examples.title':'试试这些','examples.release':'Release 附件','examples.archive':'源码包','examples.raw':'raw 文件','examples.blob':'blob 页面',
+      'examples.repo':'仓库主页','mode.page':'仓库网页','examples.title':'试试这些','examples.release':'Release 附件','examples.archive':'源码包','examples.raw':'raw 文件','examples.blob':'blob 页面',
       'features.stream.title':'流式转发','features.stream.body':'不落地、不改写内容，支持 Range 断点续传和大文件。',
       'features.clone.title':'git clone','features.clone.body':'支持 smart HTTP 克隆，公开与私有仓库都能走代理。',
       'features.hosts.title':'只代理 GitHub','features.hosts.body':'严格白名单，不会变成开放代理；不保存任何链接或凭据。',
@@ -247,18 +248,18 @@ export function landingPage(prefix, version, hasCounter = false) {
       'footer.based':'基于','footer.visitors':'累计访客','footer.repo':'本项目源码',
       'err.empty':'先粘贴一个 GitHub 链接。','err.invalid':'这不是一个有效的链接。',
       'err.host':'只支持 GitHub 域名：github.com、raw.githubusercontent.com、codeload.github.com、gist.githubusercontent.com。',
-      'err.page':'这是 GitHub 网页，不是文件链接。请使用 releases/download、archive、blob 或 raw 链接。',
+      'err.page':'请粘贴公开仓库、目录、发布页或文件链接。',
       'err.push':'不支持 push，只提供只读代理。','err.generic':'生成失败，请检查链接。',
       'copied':'已复制','copy.failed':'复制失败，请手动选择。','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     },
     en: {
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
-      'eyebrow':'Cloudflare Workers · open source','title':'GitHub file accelerator',
-      'lede':'Release assets, source archives, raw files and git clone — one link, straight through.',
-      'placeholder':'https://github.com/owner/repo/releases/download/v1.0/app.zip',
+      'eyebrow':'Cloudflare Workers · open source','title':'GitHub repository & file proxy',
+      'lede':'Browse public repositories, download releases and source archives, or use raw files and git clone.',
+      'placeholder':'https://github.com/owner/repo',
       'action.generate':'Get link','result.ready':'Your accelerated link','action.copy':'Copy','action.open':'Open',
       'result.tip':'Paste it into aria2, curl or any browser.',
-      'examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
+      'examples.repo':'Repository','mode.page':'REPO','examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
       'features.stream.title':'Streamed','features.stream.body':'No buffering or rewriting. Range requests and large files work.',
       'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
       'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
@@ -266,7 +267,7 @@ export function landingPage(prefix, version, hasCounter = false) {
       'footer.based':'based on','footer.visitors':'Unique visitors','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
       'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
-      'err.page':'That is a GitHub web page, not a file. Use a releases/download, archive, blob or raw link.',
+      'err.page':'Enter a public repository, directory, release or file URL.',
       'err.push':'Push is not supported; this proxy is read-only.','err.generic':'Could not build the link. Check the URL.',
       'copied':'Copied','copy.failed':'Copy failed — select it manually.','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     }
@@ -315,21 +316,21 @@ export function landingPage(prefix, version, hasCounter = false) {
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(t('err.invalid'));
     var host = url.hostname.toLowerCase().replace(/^www\\./, '');
     if (HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
-    if (host === 'github.com' && !/\\/(?:releases\\/(?:download|latest\\/download)\\/|archive\\/|blob\\/|raw\\/|(?:info\\/refs|git-upload-pack)$)/.test(url.pathname)) {
+    if (url.username || url.password || url.port) throw new Error(t('err.invalid'));
+    if (host === 'github.com' && !/^\\/[^/]+\\/[^/]+(?:\\/|$)/.test(url.pathname)) {
       throw new Error(t('err.page'));
     }
     url.protocol = 'https:';
-    url.hash = '';
     return ORIGIN + PREFIX + url.href;
   }
 
   function modeFor(href) {
-    if (/\\/releases\\//.test(href)) return 'asset';
+    if (/\\/releases\\/(?:latest\\/)?download\\//.test(href)) return 'asset';
     if (/\\/archive\\//.test(href)) return 'archive';
     if (/(?:raw\\.githubusercontent\\.com|\\/blob\\/|\\/raw\\/)/.test(href)) return 'raw';
     if (/(?:info\\/refs|git-upload-pack)/.test(href)) return 'git';
     if (/gist/.test(href)) return 'gist';
-    return 'other';
+    return href.includes('://github.com/') ? 'page' : 'other';
   }
 
   function showResult(link) {

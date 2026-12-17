@@ -90,14 +90,15 @@ await check('CORS preflight', async () => {
   return '204 + ACAO *';
 });
 
-await check('repository page is explained, not 404', async () => {
+await check('repository page has proxied links and no scripts', async () => {
   const response = await fetch(url('https://github.com/octocat/Hello-World'), {
     signal: AbortSignal.timeout(10_000),
   });
-  expect(response.status === 400, `expected 400, got ${response.status}`);
+  expect(response.status === 200, 'repository unavailable');
   const html = await response.text();
-  expect(html.includes('400'), 'error page does not mention the status');
-  return 'styled 400 page';
+  expect(html.includes('/https://github.com/octocat/Hello-World/blob/'), 'missing file links');
+  expect(!html.includes('<script'), 'unexpected script');
+  return 'read-only HTML';
 });
 
 await check('foreign host is refused', async () => {

@@ -52,7 +52,17 @@ https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.4
 | `gist.githubusercontent.com/...` | 原样转发 |
 | `github.com/o/r.git` （`git clone` / `git fetch`） | `info/refs` + `git-upload-pack`，支持私有仓库 token |
 
-不支持：仓库网页、issues、PR 页面（会返回一张说明页而不是 `Not Found`）；`git push`（只读代理）。
+### 浏览公开仓库
+
+在完整仓库地址前加上代理域名和斜杠，或在首页选择「仓库主页」示例。
+
+```text
+https://gh-proxy.gdpicp.top/https://github.com/4KAForever11/gh-proxy-next
+```
+
+支持只读浏览仓库首页、README、目录、代码、提交、Issues、PR 和 Releases 的静态内容。点击文件进入预览，点击 Raw 获取原文件。直接粘贴原有 blob 链接仍返回 raw 文件。顶部 ZIP 下载默认分支源码。
+
+页面不运行上游脚本，不转发登录凭据。动态菜单、部分评论和外部图片可能不可用。登录、搜索、评论和修改操作请到 GitHub 官网完成。仍不支持 `git push`。
 
 ## 快速部署
 
@@ -227,8 +237,8 @@ test/
 **Q：部署后打开域名是一张英文/中文说明页，不是 404，正常吗？**
 正常，那是落地页。把 GitHub 链接粘进去，或者在地址栏里按 `https://域名/https://github.com/...` 拼接。
 
-**Q：为什么仓库主页返回 400？**
-仓库主页是 HTML 网页，不是文件，代理没有可下载的字节流。请贴 release 资产、archive、raw 或 blob 链接。
+**Q：旧站点访问仓库主页仍返回 400 怎么办？**
+更新根目录的 `index.js` 并重新部署 Worker。仓库浏览无需额外绑定。
 
 **Q：`index.js` 和 `src/` 我应该改哪个？**
 改 `src/`。根目录的 `index.js` 是 `npm run bundle` 从 `src/` 打包出来的单文件版，只是为了「复制粘贴就能部署」；手改它会在下次打包时被覆盖。
