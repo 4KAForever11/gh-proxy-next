@@ -173,7 +173,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
       );
     }
 
-    return html(landingPage(prefix, config.version), 200, headOnly);
+    return html(landingPage(prefix, config.version, Boolean(env.VISITORS)), 200, headOnly);
   }
 
   if (prefix !== '/' && !path.startsWith(prefix)) {
