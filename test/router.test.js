@@ -89,7 +89,7 @@ test('push is rejected', () => {
   assert.equal(result.reason, 'push');
 });
 
-test('repository and releases pages are reported as web pages', () => {
+test('public repository routes support read-only browsing', () => {
   for (const url of [
     'https://github.com/owner/repo',
     'https://github.com/owner/repo/releases',
@@ -97,8 +97,25 @@ test('repository and releases pages are reported as web pages', () => {
     'https://github.com/owner/repo/issues',
   ]) {
     const result = parseTarget(url);
-    assert.equal(result.ok, false, url);
-    assert.equal(result.reason, 'webpage', url);
+    assert.equal(result.ok, true, url);
+    assert.equal(result.target.mode, 'page', url);
+  }
+});
+
+test('file preview is opt-in, preserving the direct blob download', () => {
+  const file = 'https://github.com/owner/repo/blob/main/a.js';
+  assert.equal(parseTarget(file).target.mode, 'raw');
+  const preview = parseTarget(file + '?gh-view=1');
+  assert.equal(preview.target.mode, 'page');
+  assert.equal(preview.target.href, file);
+});
+
+test('repository pages respect the configured repository boundary', () => {
+  const options = { whitelist: ['/owner/repo/'] };
+  assert.equal(parseTarget('github.com/owner/repo', options).ok, true);
+  assert.equal(parseTarget('github.com/other/repo?q=/owner/repo/', options).ok, false);
+  for (const path of ['settings/profile', 'login/oauth', 'o/r/settings', 'o/r/issues/new']) {
+    assert.equal(parseTarget('github.com/' + path).ok, false);
   }
 });
 

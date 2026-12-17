@@ -12,6 +12,7 @@
 
 import { readConfig } from './config.js';
 import { recordVisit } from './visitors.js';
+import { repositoryPage, staticAsset } from './web.js';
 import { extractRawTarget, parseTarget } from './router.js';
 import { proxyTarget, ProxyError } from './proxy.js';
 import { errorPage, htmlResponse, jsonResponse, landingPage } from './pages.js';
@@ -70,9 +71,9 @@ function describeFailure(failure) {
     case 'webpage':
       return {
         status: 400,
-        title: '这是网页，不是文件',
+        title: '暂不支持此页面',
         message:
-          '你粘贴的是 GitHub 页面链接。请使用 releases/download、archive、blob 或 raw 链接；本项目不是网页代理。',
+          '请使用公开仓库、目录、发布页或文件链接。登录和修改操作请前往 GitHub。',
       };
     case 'push':
       return {
@@ -197,6 +198,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
     return fail(config, { status: 404, title: '路径不存在', message: '没有找到要代理的 GitHub 链接。' }, headOnly);
   }
 
+  if (rawTarget.startsWith('_static/')) {
+    return staticAsset(request, rawTarget.slice(8), deps.fetch);
+  }
   const parsed = parseTarget(rawTarget, { whitelist: config.whitelist });
   if (!parsed.ok) {
     const described = describeFailure(parsed);
@@ -209,6 +213,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
   }
 
   try {
+    if (parsed.target.mode === 'page') {
+      return await repositoryPage(request, parsed.target.href, config, deps.fetch);
+    }
     return await proxyTarget(request, parsed.target, config, deps);
   } catch (error) {
     if (error instanceof ProxyError) {

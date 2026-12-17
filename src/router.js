@@ -37,10 +37,26 @@ const GIT_PATH = /^\/[^/]+\/[^/]+?\/(info\/refs|git-upload-pack|git-receive-pack
 const CODELOAD_PATH = /^\/[^/]+\/[^/]+\/(?:zip|tar\.gz)\/.+/;
 const GIST_RAW_PATH = /^\/[^/]+\/[^/]+\/raw(?:\/.*)?$/;
 
+// Match the part after owner/repo. Account and mutation routes stay on GitHub.
+const PAGE_ROUTES = [
+  /^(?:|tags|branches|pulls|issues(?:\/\d+)?|pull\/\d+)$/,
+  /^(?:tree|blob)\/.+$/,
+  /^releases(?:\/latest|\/(?:tag|expanded_assets)\/.+)?$/,
+  /^(?:commits|wiki)(?:\/.+)?$|^commit\/[a-f0-9]+$/,
+];
+
+function repositoryPath(path) {
+  const [, owner, repo, ...rest] = path.split('/');
+  if (!owner || !repo || repo.endsWith('.git')) return false;
+  if (/^(?:login|logout|settings|account|sessions|signup|orgs|marketplace|users|features|security|apps|topics|site)$/i.test(owner)) return false;
+  const route = rest.join('/').replace(/\/$/, '');
+  return PAGE_ROUTES.some(pattern => pattern.test(route));
+}
+
 const OWNER_REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 /**
- * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'} TargetMode
+ * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'|'page'} TargetMode
  *
  * @typedef {Object} Target
  * @property {string} href         Absolute upstream URL.
@@ -139,7 +155,7 @@ export function parseTarget(rawPath, options = {}) {
       target = { href: original, host, mode: 'asset', original };
     } else if (ARCHIVE_PATH.test(path)) {
       target = { href: original, host, mode: 'archive', original };
-    } else if (BLOB_PATH.test(path)) {
+    } else if (BLOB_PATH.test(path) && url.searchParams.get('gh-view') !== '1') {
       // Only rewrite the third segment; an owner literally named "blob" must
       // not be touched.
       target = {
@@ -170,8 +186,11 @@ export function parseTarget(rawPath, options = {}) {
         return { ok: false, reason: 'shape', href: original, host };
       }
       target = { href: original, host, mode: 'git', original };
+    } else if (!url.port && repositoryPath(path)) {
+      url.hostname = host;
+      url.searchParams.delete('gh-view');
+      target = { href: url.href, host, mode: 'page', original };
     } else {
-      // Owner/repo validation for the shapes handled above is done below.
       return { ok: false, reason: 'webpage', href: original, host };
     }
   } else if (host === 'codeload.github.com') {
@@ -220,7 +239,8 @@ export function parseTarget(rawPath, options = {}) {
   }
 
   if (options.whitelist && options.whitelist.length) {
-    const allowed = options.whitelist.some((entry) => original.includes(entry));
+    const scope = host === 'github.com' ? '/' + path.split('/').slice(1, 3).join('/').replace(/\.git$/, '') + '/' : original;
+    const allowed = options.whitelist.some((entry) => scope.includes(entry));
     if (!allowed) {
       return { ok: false, reason: 'host', href: original, host };
     }

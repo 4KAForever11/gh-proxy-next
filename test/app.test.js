@@ -13,7 +13,7 @@ test('landing page is served at the root', async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /text\/html/);
   const html = await response.text();
-  assert.match(html, /GitHub 文件加速/);
+  assert.match(html, /GitHub 仓库与文件加速/);
   assert.match(html, /healthz/);
 });
 
@@ -73,10 +73,10 @@ test('a valid download is proxied', async () => {
   assert.equal(response.headers.get('access-control-allow-origin'), '*');
 });
 
-test('GitHub web pages explain that they are not files', async () => {
-  const response = await handleRequest(new Request('https://proxy.test/https://github.com/o/r'), {});
+test('unsupported account pages are rejected', async () => {
+  const response = await handleRequest(new Request('https://proxy.test/https://github.com/login'), {});
   assert.equal(response.status, 400);
-  assert.match(await response.text(), /这是网页，不是文件/);
+  assert.match(await response.text(), /暂不支持此页面/);
 });
 
 test('unknown hosts are rejected before any upstream call', async () => {
@@ -141,7 +141,7 @@ test('mount prefix is respected', async () => {
 
   const landing = await handleRequest(new Request('https://proxy.test/gh/'), env);
   assert.equal(landing.status, 200);
-  assert.match(await landing.text(), /GitHub 文件加速/);
+  assert.match(await landing.text(), /GitHub 仓库与文件加速/);
 
   const health = await handleRequest(new Request('https://proxy.test/gh/healthz'), env);
   assert.equal(health.status, 200);
