@@ -535,7 +535,7 @@ footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);display
 }
 `;
 var MARK_SVG = `<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-function landingPage(prefix, version) {
+function landingPage(prefix, version, hasCounter = false) {
   const prefixJson = safeJson(prefix);
   const versionHtml = escapeHtml(version);
   const year = (/* @__PURE__ */ new Date()).getUTCFullYear();
@@ -811,7 +811,17 @@ function landingPage(prefix, version) {
 
   applyLang();
 
-  async function showVisitors() {
+  async function visitorCount() {
+    if (!${hasCounter}) {
+      // Dashboard-only deployments have no persistent storage. Never send the
+      // current URL, which may contain a private download target.
+      var stats = await fetch('https://cdn.busuanzi.cc/api.php', {
+        method: 'POST', credentials: 'omit', referrerPolicy: 'no-referrer',
+        body: JSON.stringify({ url: ORIGIN + PREFIX, referrer: '' })
+      });
+      if (!stats.ok) return;
+      return Number((await stats.json()).busuanzi_site_uv);
+    }
     var key = 'gh-proxy-next:visitor:' + PREFIX;
     var id = localStorage.getItem(key);
     if (!id) {
@@ -822,7 +832,11 @@ function landingPage(prefix, version) {
       method: 'POST', mode: 'same-origin', credentials: 'omit', headers: { 'X-Visitor-Id': id }
     });
     if (res.status !== 200) return;
-    var count = (await res.json()).count;
+    return (await res.json()).count;
+  }
+
+  async function showVisitors() {
+    var count = await visitorCount();
     if (!Number.isSafeInteger(count) || count < 1) return;
     var value = document.getElementById('visitor-count');
     value.textContent = count.toLocaleString('en-US');
@@ -1033,7 +1047,7 @@ async function handleRequest(request, env = {}, deps = {}) {
         headOnly
       );
     }
-    return html(landingPage(prefix, config.version), 200, headOnly);
+    return html(landingPage(prefix, config.version, Boolean(env.VISITORS)), 200, headOnly);
   }
   if (prefix !== "/" && !path.startsWith(prefix)) {
     return fail(
