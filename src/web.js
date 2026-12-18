@@ -1,6 +1,7 @@
 import { parseTarget } from './router.js';
 import { escapeHtml } from './pages.js';
 import { addRepositoryDetails } from './repository-details.js';
+import { addReadOnlyControls } from './repository-controls.js';
 
 const assetHosts = new Set([
   'github.githubassets.com', 'avatars.githubusercontent.com',
@@ -29,6 +30,13 @@ function assetUrl(url, config) {
     (url.hostname !== 'github.githubassets.com' || url.pathname.startsWith('/assets/'));
 }
 
+function badgeOptions(timeout) {
+  return {
+    headers: { accept: 'image/svg+xml', 'user-agent': 'gh-proxy-next' },
+    signal: AbortSignal.timeout(timeout), cf: { cacheEverything: true, cacheTtlByStatus: { 200: 60, '400-599': 0 } },
+  };
+}
+
 export async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const denied = readOnly(request);
   if (denied) return denied;
@@ -37,7 +45,10 @@ export async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const badge = url.hostname === 'github.com';
   let upstream;
   try {
-    upstream = await fetcher(url.href, { redirect: 'manual', method: request.method });
+    upstream = await fetcher(url.href, {
+      redirect: 'manual', method: request.method,
+      ...(badge ? badgeOptions(4000) : {}),
+    });
   } catch {
     return new Response(null, { status: 502 });
   }
@@ -45,13 +56,30 @@ export async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const allowed = url.hostname === 'github.githubassets.com'
     ? /^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i : /^image\/[\w.+-]+(?:;|$)/i;
   if (!upstream.ok || !allowed.test(type)) {
-    return new Response(null, { status: 404 });
+    return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
   }
   return new Response(upstream.body, { headers: {
     'content-type': type, 'cache-control': badge ? 'public, max-age=60' : 'public, max-age=86400',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     'x-content-type-options': 'nosniff',
   } });
+}
+
+// Inline small, verified workflow badges so browsers need no second request.
+// Retain the same-origin URL if GitHub times out, rate-limits or returns a non-SVG.
+export async function badgeSource(url, fetcher, fallback) {
+  try {
+    const response = await fetcher(url, { redirect: 'manual', ...badgeOptions(1500) });
+    if (response.status !== 200 || !/^image\/svg\+xml(?:;|$)/i.test(response.headers.get('content-type')) ||
+        Number(response.headers.get('content-length')) > 16384) return fallback;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > 16384) return fallback;
+    const svg = new TextDecoder().decode(bytes).trim();
+    if (!/^<svg\b/.test(svg) || !svg.endsWith('</svg>')) return fallback;
+    return 'data:image/svg+xml;base64,' + btoa(String.fromCharCode(...bytes));
+  } catch {
+    return fallback;
+  }
 }
 
 export function webLink(value, base, config, resource = false) {
@@ -110,9 +138,7 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
     else element.removeAttribute(attr);
   }
   const rewriter = new HTMLRewriter();
-  if (upstream.ok && (path === '/' + repo || path === '/' + repo + '/' || path.startsWith('/' + repo + '/tree/'))) {
-    addRepositoryDetails(rewriter, repo, path, config, fetcher);
-  }
+  let badgeBudget = 4;
   rewriter
     .on('script,base,iframe,object,embed,meta[http-equiv],header[role="banner"],header.GlobalNav,dialog,input,textarea', { element(el) { el.remove(); } })
     .on('form', { element(el) { el.removeAndKeepContent(); } })
@@ -125,9 +151,25 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
       el.removeAttribute('target');
       rewrite(el, 'href', false);
     } })
-    .on('img,source', { element(el) {
+    .on('img,source', { async element(el) {
+      const src = el.getAttribute('src') || el.getAttribute('data-src');
+      const srcset = el.getAttribute('srcset');
       el.removeAttribute('srcset');
-      rewrite(el, 'src', true);
+      if (!src && srcset) {
+        const first = srcset.trim().split(/[\s,]/)[0];
+        const link = webLink(first, href, config, true);
+        if (link) el.setAttribute(el.tagName === 'source' ? 'srcset' : 'src', link);
+        return;
+      }
+      const link = webLink(src, href, config, true);
+      if (!link) return el.removeAttribute('src');
+      const badgePrefix = config.prefix + '_static/github.com/';
+      if (badgeBudget > 0 && link.startsWith(badgePrefix)) {
+        badgeBudget--;
+        el.setAttribute('src', await badgeSource('https://github.com/' + link.slice(badgePrefix.length), fetcher, link));
+      } else {
+        el.setAttribute('src', link);
+      }
     } })
     .on('include-fragment[src]', { element(el) {
       const src = el.getAttribute('src');
@@ -137,6 +179,10 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
       el.replace(`<a href="${escapeHtml(link)}">查看下载附件 / Assets</a>`, { html: true });
     } })
     .on('body', { element(el) { el.prepend(bar, { html: true }); } });
+  if (upstream.ok && (path === '/' + repo || path === '/' + repo + '/' || /^\/(tree|blob)\//.test(path.slice(repo.length + 1)))) {
+    addRepositoryDetails(rewriter, repo, path, config, fetcher);
+    addReadOnlyControls(rewriter, root, rawPath, new URL(request.url).origin);
+  }
   if (path.startsWith('/' + repo + '/releases/expanded_assets/')) {
     rewriter.onDocument({ end(end) { end.append(bar, { html: true }); } });
   }
