@@ -1,35 +1,55 @@
 import { parseTarget } from './router.js';
 import { escapeHtml } from './pages.js';
+import { addRepositoryDetails } from './repository-details.js';
 
 const assetHosts = new Set([
   'github.githubassets.com', 'avatars.githubusercontent.com',
   'camo.githubusercontent.com', 'opengraph.githubassets.com',
+  'user-images.githubusercontent.com', 'media.githubusercontent.com',
 ]);
+
+const badgePath = /^\/([\w.-]+)\/([\w.-]+)\/(?:actions\/workflows\/[\w.-]+|workflows\/[^/]+)\/badge\.svg$/;
 
 function readOnly(request) {
   if (request.method === 'GET' || request.method === 'HEAD') return null;
   return new Response(null, { status: 405, headers: { allow: 'GET, HEAD' } });
 }
 
-function assetUrl(url) {
-  return url.protocol === 'https:' && !url.port && !url.username && !url.password &&
-    assetHosts.has(url.hostname) &&
+function assetUrl(url, config) {
+  if (url.protocol !== 'https:' || url.port || url.username || url.password) return false;
+  if (url.hostname === 'github.com') {
+    const match = badgePath.exec(url.pathname);
+    return match && parseTarget(`https://github.com/${match[1]}/${match[2]}`, config).ok;
+  }
+  if (url.hostname === 'media.githubusercontent.com') {
+    return url.pathname.startsWith('/media/') &&
+      parseTarget('https://raw.githubusercontent.com/' + url.pathname.slice(7), config).ok;
+  }
+  return assetHosts.has(url.hostname) &&
     (url.hostname !== 'github.githubassets.com' || url.pathname.startsWith('/assets/'));
 }
 
-export async function staticAsset(request, path, fetcher = fetch) {
+export async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const denied = readOnly(request);
   if (denied) return denied;
   const url = URL.parse('https://' + path);
-  if (!url || !assetUrl(url)) return new Response(null, { status: 404 });
-  const upstream = await fetcher(url.href, { redirect: 'manual', method: request.method });
+  if (!url || !assetUrl(url, config)) return new Response(null, { status: 404 });
+  const badge = url.hostname === 'github.com';
+  let upstream;
+  try {
+    upstream = await fetcher(url.href, { redirect: 'manual', method: request.method });
+  } catch {
+    return new Response(null, { status: 502 });
+  }
   const type = upstream.headers.get('content-type') || '';
-  if (!upstream.ok || !/^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i.test(type)) {
+  const allowed = url.hostname === 'github.githubassets.com'
+    ? /^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i : /^image\/[\w.+-]+(?:;|$)/i;
+  if (!upstream.ok || !allowed.test(type)) {
     return new Response(null, { status: 404 });
   }
   return new Response(upstream.body, { headers: {
-    'content-type': type, 'cache-control': 'public, max-age=86400',
-    'content-security-policy': "default-src 'none'; sandbox",
+    'content-type': type, 'cache-control': badge ? 'public, max-age=60' : 'public, max-age=86400',
+    'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     'x-content-type-options': 'nosniff',
   } });
 }
@@ -38,7 +58,7 @@ export function webLink(value, base, config, resource = false) {
   if (!value || value.startsWith('#')) return value;
   const url = URL.parse(value.replaceAll('&amp;', '&'), base);
   if (!url || url.username || url.password || url.port || !['http:', 'https:'].includes(url.protocol)) return null;
-  if (assetUrl(url)) return config.prefix + '_static/' + url.host + url.pathname + url.search;
+  if (assetUrl(url, config)) return config.prefix + '_static/' + url.host + url.pathname + url.search;
   if (url.hostname === 'github.com' && /^\/[^/]+\/[^/]+\/blob\//.test(url.pathname) && !resource) {
     url.searchParams.set('gh-view', '1');
   }
@@ -89,7 +109,11 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
     if (link) element.setAttribute(attr, link);
     else element.removeAttribute(attr);
   }
-  const rewriter = new HTMLRewriter()
+  const rewriter = new HTMLRewriter();
+  if (upstream.ok && (path === '/' + repo || path === '/' + repo + '/' || path.startsWith('/' + repo + '/tree/'))) {
+    addRepositoryDetails(rewriter, repo, path, config, fetcher);
+  }
+  rewriter
     .on('script,base,iframe,object,embed,meta[http-equiv],header[role="banner"],header.GlobalNav,dialog,input,textarea', { element(el) { el.remove(); } })
     .on('form', { element(el) { el.removeAndKeepContent(); } })
     .on('link', { element(el) {

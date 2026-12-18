@@ -687,7 +687,7 @@ function landingPage(prefix, version, hasCounter = false) {
 __name(landingPage, "landingPage");
 function errorPage(options) {
   const { status, title, message, detail = "", originalUrl = "", prefix, version } = options;
-  const link = /^https?:\/\//i.test(originalUrl) ? `<p class="fine">${escapeHtml("\u539F\u59CB\u94FE\u63A5")}\uFF1A<a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">${escapeHtml(
+  const link2 = /^https?:\/\//i.test(originalUrl) ? `<p class="fine">${escapeHtml("\u539F\u59CB\u94FE\u63A5")}\uFF1A<a href="${escapeHtml(originalUrl)}" rel="noopener noreferrer">${escapeHtml(
     originalUrl
   )}</a></p>` : "";
   const detailHtml = detail ? `<pre><code>${escapeHtml(detail)}</code></pre>` : "";
@@ -729,7 +729,7 @@ ul.supported li{margin:4px 0}
         <li>git clone \u4EE3\u7406\u5730\u5740 + https://github.com/OWNER/REPO.git</li>
       </ul>
       ${detailHtml}
-      ${link}
+      ${link2}
       <p class="fine"><a href="${escapeHtml(prefix)}">\u8FD4\u56DE\u9996\u9875</a> \xB7 <a href="https://github.com/hunshcn/gh-proxy" rel="noopener noreferrer">\u539F\u9879\u76EE</a></p>
     </div>
   </main>
@@ -763,36 +763,157 @@ function htmlResponse(body, status = 200) {
 }
 __name(htmlResponse, "htmlResponse");
 
+// src/repository-details.js
+async function details(repo, endpoint, fetcher) {
+  try {
+    const response = await fetcher(`https://github.com/${repo}/${endpoint}`, {
+      headers: { accept: "application/json", "x-requested-with": "XMLHttpRequest", "user-agent": "gh-proxy-next" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(4e3),
+      cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 60, "400-599": 0 } }
+    });
+    if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
+      return await response.json();
+    }
+  } catch {
+  }
+  return null;
+}
+__name(details, "details");
+function dateLabel(date) {
+  return /^\d{4}-\d\d-\d\dT/.test(date) ? date.slice(0, 10) : "";
+}
+__name(dateLabel, "dateLabel");
+function link(href, label) {
+  return `<a class="Link--secondary" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
+}
+__name(link, "link");
+function commitLink(entry, root) {
+  if (!/^[a-f0-9]{40}$/i.test(entry?.oid)) return "";
+  const source = entry.shortMessageHtmlLink?.value ?? entry.shortMessageHtmlLink;
+  const label = typeof source === "string" ? source.replace(/<[^>]*>/g, "").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&").trim() : "";
+  return link(root + "/commit/" + entry.oid, label || entry.oid.slice(0, 7));
+}
+__name(commitLink, "commitLink");
+function sidebar(section, data, root, prefix) {
+  if (section === "releases") {
+    const release = data?.latestRelease;
+    const date = dateLabel(release?.publishedAt);
+    return link(root + "/releases", release?.name || "\u67E5\u770B Releases") + (date ? `<div class="color-fg-muted f6">${date}</div>` : "");
+  }
+  if (section === "packages" && Number.isInteger(data?.packageCount)) {
+    return data.packageCount ? escapeHtml(data.packageCount) + " packages" : "\u6682\u65E0\u53D1\u5E03\u7684\u8F6F\u4EF6\u5305";
+  }
+  if (section === "languages" && Array.isArray(data?.languages)) {
+    return data.languages.filter((item) => Number.isFinite(item?.percentage)).map(
+      (item) => `<span style="display:inline-block;margin-right:8px">${escapeHtml(item.name)} ${item.percentage}%</span>`
+    ).join("") || "\u6682\u65E0\u8BED\u8A00\u6570\u636E";
+  }
+  if (section === "contributors" && Array.isArray(data?.contributors)) {
+    return data.contributors.slice(0, 12).map((person) => {
+      const avatar = URL.parse(person?.avatarUrl);
+      const name = escapeHtml(person?.login || "");
+      if (avatar?.origin !== "https://avatars.githubusercontent.com" || avatar.username || avatar.password) return name;
+      const src = prefix + "_static/" + avatar.host + avatar.pathname + avatar.search;
+      return `<img src="${escapeHtml(src)}" title="${name}" alt="${name}" width="32" height="32" style="border-radius:50%;margin-right:4px">`;
+    }).join(" ") || "\u6682\u65E0\u8D21\u732E\u8005";
+  }
+  return "\u6682\u65F6\u65E0\u6CD5\u83B7\u53D6";
+}
+__name(sidebar, "sidebar");
+function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
+  const root = config.prefix + "https://github.com/" + repo;
+  const treePrefix = "/" + repo + "/tree/";
+  const tree = path.startsWith(treePrefix);
+  const ref = tree ? path.slice(treePrefix.length) : "HEAD";
+  const rows = details(repo, "tree-commit-info/" + ref, fetcher);
+  const latest = details(repo, "latest-commit/" + ref, fetcher);
+  let entry;
+  rewriter.on('.Skeleton[data-testid="loading"]', { async element(el) {
+    const commit = await latest;
+    const title = commitLink(commit, root);
+    const author = escapeHtml(commit?.author?.login || "");
+    el.replace(title ? `<div class="css-truncate css-truncate-overflow">${author} \xB7 ${title} \xB7 ${dateLabel(commit.date)}</div>` : link(root + "/commits", "\u67E5\u770B\u63D0\u4EA4\u5386\u53F2"), { html: true });
+  } }).on("tr.react-directory-row", { element() {
+    entry = void 0;
+  } }).on("tr.react-directory-row a[title][href]", { async element(el) {
+    const entries = (await rows)?.entries;
+    const name = el.getAttribute("title");
+    if (entries && Object.hasOwn(entries, name)) entry = entries[name];
+  } }).on(".react-directory-row-commit-cell .Skeleton", { element(el) {
+    const message = commitLink(entry, root) || "\u2014";
+    el.replace(`<div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${message}</div>`, { html: true });
+  } }).on(".react-directory-commit-age .Skeleton", { element(el) {
+    el.replace(dateLabel(entry?.date) || "\u2014");
+  } });
+  if (tree) return;
+  const sections = new Map(["releases", "packages", "contributors", "languages"].map((key) => [key, details(repo, "_sidebar/" + key, fetcher)]));
+  let heading = "";
+  rewriter.on('div[class*="sidebarSection"] h2', {
+    element() {
+      heading = "";
+    },
+    text(chunk) {
+      heading += chunk.text;
+    }
+  }).on('div[class*="sidebarSection"] [data-component="SkeletonText"]', { async element(el) {
+    const key = heading.trim().toLowerCase();
+    if (!sections.has(key)) return el.remove();
+    const data = await sections.get(key);
+    sections.delete(key);
+    el.replace(sidebar(key, data, root, config.prefix), { html: true });
+  } });
+}
+__name(addRepositoryDetails, "addRepositoryDetails");
+
 // src/web.js
 var assetHosts = /* @__PURE__ */ new Set([
   "github.githubassets.com",
   "avatars.githubusercontent.com",
   "camo.githubusercontent.com",
-  "opengraph.githubassets.com"
+  "opengraph.githubassets.com",
+  "user-images.githubusercontent.com",
+  "media.githubusercontent.com"
 ]);
+var badgePath = /^\/([\w.-]+)\/([\w.-]+)\/(?:actions\/workflows\/[\w.-]+|workflows\/[^/]+)\/badge\.svg$/;
 function readOnly(request) {
   if (request.method === "GET" || request.method === "HEAD") return null;
   return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
 }
 __name(readOnly, "readOnly");
-function assetUrl(url) {
-  return url.protocol === "https:" && !url.port && !url.username && !url.password && assetHosts.has(url.hostname) && (url.hostname !== "github.githubassets.com" || url.pathname.startsWith("/assets/"));
+function assetUrl(url, config) {
+  if (url.protocol !== "https:" || url.port || url.username || url.password) return false;
+  if (url.hostname === "github.com") {
+    const match = badgePath.exec(url.pathname);
+    return match && parseTarget(`https://github.com/${match[1]}/${match[2]}`, config).ok;
+  }
+  if (url.hostname === "media.githubusercontent.com") {
+    return url.pathname.startsWith("/media/") && parseTarget("https://raw.githubusercontent.com/" + url.pathname.slice(7), config).ok;
+  }
+  return assetHosts.has(url.hostname) && (url.hostname !== "github.githubassets.com" || url.pathname.startsWith("/assets/"));
 }
 __name(assetUrl, "assetUrl");
-async function staticAsset(request, path, fetcher = fetch) {
+async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const denied = readOnly(request);
   if (denied) return denied;
   const url = URL.parse("https://" + path);
-  if (!url || !assetUrl(url)) return new Response(null, { status: 404 });
-  const upstream = await fetcher(url.href, { redirect: "manual", method: request.method });
+  if (!url || !assetUrl(url, config)) return new Response(null, { status: 404 });
+  const badge = url.hostname === "github.com";
+  let upstream;
+  try {
+    upstream = await fetcher(url.href, { redirect: "manual", method: request.method });
+  } catch {
+    return new Response(null, { status: 502 });
+  }
   const type = upstream.headers.get("content-type") || "";
-  if (!upstream.ok || !/^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i.test(type)) {
+  const allowed = url.hostname === "github.githubassets.com" ? /^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i : /^image\/[\w.+-]+(?:;|$)/i;
+  if (!upstream.ok || !allowed.test(type)) {
     return new Response(null, { status: 404 });
   }
   return new Response(upstream.body, { headers: {
     "content-type": type,
-    "cache-control": "public, max-age=86400",
-    "content-security-policy": "default-src 'none'; sandbox",
+    "cache-control": badge ? "public, max-age=60" : "public, max-age=86400",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
     "x-content-type-options": "nosniff"
   } });
 }
@@ -801,7 +922,7 @@ function webLink(value, base, config, resource = false) {
   if (!value || value.startsWith("#")) return value;
   const url = URL.parse(value.replaceAll("&amp;", "&"), base);
   if (!url || url.username || url.password || url.port || !["http:", "https:"].includes(url.protocol)) return null;
-  if (assetUrl(url)) return config.prefix + "_static/" + url.host + url.pathname + url.search;
+  if (assetUrl(url, config)) return config.prefix + "_static/" + url.host + url.pathname + url.search;
   if (url.hostname === "github.com" && /^\/[^/]+\/[^/]+\/blob\//.test(url.pathname) && !resource) {
     url.searchParams.set("gh-view", "1");
   }
@@ -849,12 +970,16 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
     <a href="${root}/releases">Releases</a><a href="${root}/issues">Issues</a>
     <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>`;
   function rewrite(element, attr, resource) {
-    const link = webLink(element.getAttribute(attr), href, config, resource);
-    if (link) element.setAttribute(attr, link);
+    const link2 = webLink(element.getAttribute(attr), href, config, resource);
+    if (link2) element.setAttribute(attr, link2);
     else element.removeAttribute(attr);
   }
   __name(rewrite, "rewrite");
-  const rewriter = new HTMLRewriter().on('script,base,iframe,object,embed,meta[http-equiv],header[role="banner"],header.GlobalNav,dialog,input,textarea', { element(el) {
+  const rewriter = new HTMLRewriter();
+  if (upstream.ok && (path === "/" + repo || path === "/" + repo + "/" || path.startsWith("/" + repo + "/tree/"))) {
+    addRepositoryDetails(rewriter, repo, path, config, fetcher);
+  }
+  rewriter.on('script,base,iframe,object,embed,meta[http-equiv],header[role="banner"],header.GlobalNav,dialog,input,textarea', { element(el) {
     el.remove();
   } }).on("form", { element(el) {
     el.removeAndKeepContent();
@@ -871,9 +996,9 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
   } }).on("include-fragment[src]", { element(el) {
     const src = el.getAttribute("src");
     if (!src.includes("/releases/expanded_assets/")) return el.remove();
-    const link = webLink(src, href, config);
-    if (!link) return el.remove();
-    el.replace(`<a href="${escapeHtml(link)}">\u67E5\u770B\u4E0B\u8F7D\u9644\u4EF6 / Assets</a>`, { html: true });
+    const link2 = webLink(src, href, config);
+    if (!link2) return el.remove();
+    el.replace(`<a href="${escapeHtml(link2)}">\u67E5\u770B\u4E0B\u8F7D\u9644\u4EF6 / Assets</a>`, { html: true });
   } }).on("body", { element(el) {
     el.prepend(bar, { html: true });
   } });
@@ -1210,7 +1335,7 @@ async function handleRequest(request, env = {}, deps = {}) {
     return fail(config, { status: 404, title: "\u8DEF\u5F84\u4E0D\u5B58\u5728", message: "\u6CA1\u6709\u627E\u5230\u8981\u4EE3\u7406\u7684 GitHub \u94FE\u63A5\u3002" }, headOnly);
   }
   if (rawTarget.startsWith("_static/")) {
-    return staticAsset(request, rawTarget.slice(8), deps.fetch);
+    return staticAsset(request, rawTarget.slice(8), deps.fetch, config);
   }
   const parsed = parseTarget(rawTarget, { whitelist: config.whitelist });
   if (!parsed.ok) {
