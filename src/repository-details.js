@@ -65,12 +65,10 @@ function sidebar(section, data, root, prefix) {
 
 export function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
   const root = config.prefix + 'https://github.com/' + repo;
-  const treePrefix = '/' + repo + '/tree/';
-  const tree = path.startsWith(treePrefix);
-  const ref = tree ? path.slice(treePrefix.length) : 'HEAD';
-  const rows = details(repo, 'tree-commit-info/' + ref, fetcher);
+  const route = path.slice(repo.length + 2);
+  const file = route.startsWith('blob/');
+  const ref = route ? route.slice(5) : 'HEAD';
   const latest = details(repo, 'latest-commit/' + ref, fetcher);
-  let entry;
   rewriter
     .on('.Skeleton[data-testid="loading"]', { async element(el) {
       const commit = await latest;
@@ -78,7 +76,12 @@ export function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
       const author = escape(commit?.author?.login || '');
       el.replace(title ? `<div class="css-truncate css-truncate-overflow">${author} · ${title} · ${dateLabel(commit.date)}</div>`
         : link(root + '/commits', '查看提交历史'), { html: true });
-    } })
+    } });
+  if (file) return;
+
+  const rows = details(repo, 'tree-commit-info/' + ref, fetcher);
+  let entry;
+  rewriter
     .on('tr.react-directory-row', { element() { entry = undefined; } })
     .on('tr.react-directory-row a[title][href]', { async element(el) {
       const entries = (await rows)?.entries;
@@ -93,7 +96,7 @@ export function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
       el.replace(dateLabel(entry?.date) || '—');
     } });
 
-  if (tree) return;
+  if (route) return;
   const sections = new Map(['releases', 'packages', 'contributors', 'languages']
     .map(key => [key, details(repo, '_sidebar/' + key, fetcher)]));
   let heading = '';

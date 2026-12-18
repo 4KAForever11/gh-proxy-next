@@ -823,18 +823,20 @@ function sidebar(section, data, root, prefix) {
 __name(sidebar, "sidebar");
 function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
   const root = config.prefix + "https://github.com/" + repo;
-  const treePrefix = "/" + repo + "/tree/";
-  const tree = path.startsWith(treePrefix);
-  const ref = tree ? path.slice(treePrefix.length) : "HEAD";
-  const rows = details(repo, "tree-commit-info/" + ref, fetcher);
+  const route = path.slice(repo.length + 2);
+  const file = route.startsWith("blob/");
+  const ref = route ? route.slice(5) : "HEAD";
   const latest = details(repo, "latest-commit/" + ref, fetcher);
-  let entry;
   rewriter.on('.Skeleton[data-testid="loading"]', { async element(el) {
     const commit = await latest;
     const title = commitLink(commit, root);
     const author = escapeHtml(commit?.author?.login || "");
     el.replace(title ? `<div class="css-truncate css-truncate-overflow">${author} \xB7 ${title} \xB7 ${dateLabel(commit.date)}</div>` : link(root + "/commits", "\u67E5\u770B\u63D0\u4EA4\u5386\u53F2"), { html: true });
-  } }).on("tr.react-directory-row", { element() {
+  } });
+  if (file) return;
+  const rows = details(repo, "tree-commit-info/" + ref, fetcher);
+  let entry;
+  rewriter.on("tr.react-directory-row", { element() {
     entry = void 0;
   } }).on("tr.react-directory-row a[title][href]", { async element(el) {
     const entries = (await rows)?.entries;
@@ -846,7 +848,7 @@ function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
   } }).on(".react-directory-commit-age .Skeleton", { element(el) {
     el.replace(dateLabel(entry?.date) || "\u2014");
   } });
-  if (tree) return;
+  if (route) return;
   const sections = new Map(["releases", "packages", "contributors", "languages"].map((key) => [key, details(repo, "_sidebar/" + key, fetcher)]));
   let heading = "";
   rewriter.on('div[class*="sidebarSection"] h2', {
@@ -865,6 +867,114 @@ function addRepositoryDetails(rewriter, repo, path, config, fetcher) {
   } });
 }
 __name(addRepositoryDetails, "addRepositoryDetails");
+
+// src/repository-controls.js
+function fileUrl(root, ref, path, directory = false) {
+  if (typeof ref !== "string" || typeof path !== "string") return null;
+  const parts = [ref, path].flatMap((value) => value.split("/"));
+  if (parts.some((part) => !part || part === "." || part === "..")) return null;
+  const suffix = parts.map(encodeURIComponent).join("/");
+  return directory ? root + "/tree/" + suffix : root + "/blob/" + suffix + "?gh-view=1";
+}
+__name(fileUrl, "fileUrl");
+function overviewLinks(json, root) {
+  const links = /* @__PURE__ */ new Map();
+  let outline = "";
+  let listing = "";
+  try {
+    const route = JSON.parse(json).payload.codeViewRepoRoute;
+    for (const file of route.overview?.overviewFiles || []) {
+      if (typeof file?.preferredFileType !== "string") continue;
+      const target = fileUrl(root, file.refName, file.path);
+      if (!target) continue;
+      links.set(file.preferredFileType, target);
+      if (typeof file.tabName === "string") links.set(file.tabName.toLowerCase(), target);
+      if (file.preferredFileType === "readme" && Array.isArray(file.headerInfo?.toc)) {
+        for (const item of file.headerInfo.toc.slice(0, 200)) {
+          if (typeof item?.anchor !== "string" || typeof item.text !== "string") continue;
+          const padding = item.level > 2 ? 18 : 4;
+          outline += `<a style="display:block;padding:4px ${padding}px" href="#user-content-${encodeURIComponent(item.anchor)}">${escapeHtml(item.text)}</a>`;
+        }
+      }
+    }
+    for (const item of route.tree?.items?.slice(0, 200) || []) {
+      const directory = item?.contentType === "directory";
+      if (!directory && item?.contentType !== "file") continue;
+      const target = fileUrl(root, route.refInfo?.name, item.path, directory);
+      if (target) listing += `<a style="display:block;padding:4px" href="${target}">${escapeHtml(item.path)}${directory ? "/" : ""}</a>`;
+    }
+  } catch {
+  }
+  return { links, outline, listing };
+}
+__name(overviewLinks, "overviewLinks");
+function menu(label, content, style = "") {
+  return `<details style="position:relative"><summary style="cursor:pointer;padding:6px 10px;white-space:nowrap;border-radius:6px;${style}">${label}</summary>
+    <div style="position:absolute;right:0;z-index:100;width:min(320px,80vw);max-height:50vh;overflow:auto;overflow-wrap:anywhere;padding:12px;background:var(--bgColor-default,#fff);border:1px solid #8886;border-radius:6px">
+    ${content}</div></details>`;
+}
+__name(menu, "menu");
+function asLink(el, url) {
+  el.tagName = "a";
+  for (const attr of ["type", "aria-haspopup", "aria-expanded", "aria-controls", "aria-current"]) el.removeAttribute(attr);
+  el.setAttribute("href", url);
+}
+__name(asLink, "asLink");
+function addReadOnlyControls(rewriter, root, rawPath, origin) {
+  rewriter.on('button[data-telemetry-action="code_view.ref_selector.open"]', {
+    element(el) {
+      asLink(el, root + "/branches");
+    }
+  });
+  if (rawPath.startsWith("/raw/")) {
+    rewriter.on('button[data-testid="download-raw-button"]', { element(el) {
+      asLink(el, root + rawPath);
+      el.setAttribute("download", "");
+      el.setAttribute("aria-label", "Download raw file");
+    } });
+    return;
+  }
+  rewriter.on("tr.react-directory-row.truncate-for-mobile", { element(el) {
+    el.setAttribute("class", el.getAttribute("class").replace("truncate-for-mobile", ""));
+  } }).on('tr[data-testid="view-all-files-row"]', { element(el) {
+    el.remove();
+  } });
+  if (rawPath && rawPath !== "/") return;
+  let json = "";
+  let docs = /* @__PURE__ */ new Map();
+  let outline = "";
+  let listing = "";
+  rewriter.on('script[data-target="react-app.embeddedData"]', {
+    text(chunk) {
+      if (json.length <= 1024 * 1024) json += chunk.text;
+      if (chunk.lastInTextNode) {
+        ({ links: docs, outline, listing } = overviewLinks(json, root));
+        json = "";
+      }
+    }
+  }).on('a[data-telemetry-action^="repo.overview.view_"],a[href$="-ov-file"]', { element(el) {
+    const action = el.getAttribute("data-telemetry-action");
+    const key = action ? action.slice("repo.overview.view_".length).replace("security_policy", "security") : el.getAttribute("href").slice(1, -8).toLowerCase().replace(/-\d+$/, "");
+    if (docs.has(key)) asLink(el, docs.get(key));
+  } }).on('article.markdown-body a[href^="#"]', { element(el) {
+    const hash = el.getAttribute("href");
+    if (hash.length > 1 && !hash.startsWith("#user-content-")) el.setAttribute("href", "#user-content-" + hash.slice(1));
+  } }).on('button[data-telemetry-action="repo.overview.open_outline_menu"]', { element(el) {
+    if (!outline) return el.remove();
+    el.replace(menu("\u76EE\u5F55", outline), { html: true });
+  } }).on('span[class*="FilesSearchBox"],button[data-telemetry-action="repo.overview.open_file_search"]', { element(el) {
+    if (!listing) return el.remove();
+    el.replace(menu("Go to file", listing), { html: true });
+  } }).on('button[data-telemetry-action="repo.overview.open_more_actions_menu"]', { element(el) {
+    el.replace(menu("\u66F4\u591A", `<a href="${root}/branches">Branches</a> \xB7 <a href="${root}/tags">Tags</a> \xB7 <a href="${root}/commits">Commits</a>`), { html: true });
+  } }).on('main button[data-variant="primary"][aria-haspopup="true"]', { element(el) {
+    const clone = escapeHtml(origin) + root + ".git";
+    const content = `<strong>HTTPS</strong><code style="display:block;user-select:all;margin:8px 0 16px">${clone}</code>
+        <a href="${root}/archive/HEAD.zip">Download ZIP</a>`;
+    el.replace(menu("Code", content, "background:#1f883d;color:white;font-weight:600"), { html: true });
+  } });
+}
+__name(addReadOnlyControls, "addReadOnlyControls");
 
 // src/web.js
 var assetHosts = /* @__PURE__ */ new Set([
@@ -893,6 +1003,14 @@ function assetUrl(url, config) {
   return assetHosts.has(url.hostname) && (url.hostname !== "github.githubassets.com" || url.pathname.startsWith("/assets/"));
 }
 __name(assetUrl, "assetUrl");
+function badgeOptions(timeout) {
+  return {
+    headers: { accept: "image/svg+xml", "user-agent": "gh-proxy-next" },
+    signal: AbortSignal.timeout(timeout),
+    cf: { cacheEverything: true, cacheTtlByStatus: { 200: 60, "400-599": 0 } }
+  };
+}
+__name(badgeOptions, "badgeOptions");
 async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const denied = readOnly(request);
   if (denied) return denied;
@@ -901,14 +1019,18 @@ async function staticAsset(request, path, fetcher = fetch, config = {}) {
   const badge = url.hostname === "github.com";
   let upstream;
   try {
-    upstream = await fetcher(url.href, { redirect: "manual", method: request.method });
+    upstream = await fetcher(url.href, {
+      redirect: "manual",
+      method: request.method,
+      ...badge ? badgeOptions(4e3) : {}
+    });
   } catch {
     return new Response(null, { status: 502 });
   }
   const type = upstream.headers.get("content-type") || "";
   const allowed = url.hostname === "github.githubassets.com" ? /^(?:text\/css|image\/[\w.+-]+|font\/woff2?)(?:;|$)/i : /^image\/[\w.+-]+(?:;|$)/i;
   if (!upstream.ok || !allowed.test(type)) {
-    return new Response(null, { status: 404 });
+    return new Response(null, { status: 404, headers: { "cache-control": "no-store" } });
   }
   return new Response(upstream.body, { headers: {
     "content-type": type,
@@ -918,6 +1040,20 @@ async function staticAsset(request, path, fetcher = fetch, config = {}) {
   } });
 }
 __name(staticAsset, "staticAsset");
+async function badgeSource(url, fetcher, fallback) {
+  try {
+    const response = await fetcher(url, { redirect: "manual", ...badgeOptions(1500) });
+    if (response.status !== 200 || !/^image\/svg\+xml(?:;|$)/i.test(response.headers.get("content-type")) || Number(response.headers.get("content-length")) > 16384) return fallback;
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (bytes.length > 16384) return fallback;
+    const svg = new TextDecoder().decode(bytes).trim();
+    if (!/^<svg\b/.test(svg) || !svg.endsWith("</svg>")) return fallback;
+    return "data:image/svg+xml;base64," + btoa(String.fromCharCode(...bytes));
+  } catch {
+    return fallback;
+  }
+}
+__name(badgeSource, "badgeSource");
 function webLink(value, base, config, resource = false) {
   if (!value || value.startsWith("#")) return value;
   const url = URL.parse(value.replaceAll("&amp;", "&"), base);
@@ -976,9 +1112,7 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
   }
   __name(rewrite, "rewrite");
   const rewriter = new HTMLRewriter();
-  if (upstream.ok && (path === "/" + repo || path === "/" + repo + "/" || path.startsWith("/" + repo + "/tree/"))) {
-    addRepositoryDetails(rewriter, repo, path, config, fetcher);
-  }
+  let badgeBudget = 4;
   rewriter.on('script,base,iframe,object,embed,meta[http-equiv],header[role="banner"],header.GlobalNav,dialog,input,textarea', { element(el) {
     el.remove();
   } }).on("form", { element(el) {
@@ -990,9 +1124,25 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
     el.removeAttribute("ping");
     el.removeAttribute("target");
     rewrite(el, "href", false);
-  } }).on("img,source", { element(el) {
+  } }).on("img,source", { async element(el) {
+    const src = el.getAttribute("src") || el.getAttribute("data-src");
+    const srcset = el.getAttribute("srcset");
     el.removeAttribute("srcset");
-    rewrite(el, "src", true);
+    if (!src && srcset) {
+      const first = srcset.trim().split(/[\s,]/)[0];
+      const link3 = webLink(first, href, config, true);
+      if (link3) el.setAttribute(el.tagName === "source" ? "srcset" : "src", link3);
+      return;
+    }
+    const link2 = webLink(src, href, config, true);
+    if (!link2) return el.removeAttribute("src");
+    const badgePrefix = config.prefix + "_static/github.com/";
+    if (badgeBudget > 0 && link2.startsWith(badgePrefix)) {
+      badgeBudget--;
+      el.setAttribute("src", await badgeSource("https://github.com/" + link2.slice(badgePrefix.length), fetcher, link2));
+    } else {
+      el.setAttribute("src", link2);
+    }
   } }).on("include-fragment[src]", { element(el) {
     const src = el.getAttribute("src");
     if (!src.includes("/releases/expanded_assets/")) return el.remove();
@@ -1002,6 +1152,10 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
   } }).on("body", { element(el) {
     el.prepend(bar, { html: true });
   } });
+  if (upstream.ok && (path === "/" + repo || path === "/" + repo + "/" || /^\/(tree|blob)\//.test(path.slice(repo.length + 1)))) {
+    addRepositoryDetails(rewriter, repo, path, config, fetcher);
+    addReadOnlyControls(rewriter, root, rawPath, new URL(request.url).origin);
+  }
   if (path.startsWith("/" + repo + "/releases/expanded_assets/")) {
     rewriter.onDocument({ end(end) {
       end.append(bar, { html: true });
