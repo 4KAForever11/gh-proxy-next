@@ -1,5 +1,7 @@
 # gh-proxy-next
 
+**简体中文** | [English](./README.en.md)
+
 > GitHub 文件 / Release / 仓库加速代理，跑在 Cloudflare Workers 上。
 > 这是 [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) 的现代化重写版：ES Module、零依赖、只放行 GitHub 自家的域名、带测试与 CI。
 
@@ -68,7 +70,7 @@ https://gh-proxy.gdpicp.top/https://github.com/4KAForever11/gh-proxy-next
 
 ### 方式一：复制 `index.js`（零工具，最快）
 
-仓库根目录的 [index.js](./index.js) 是把 `src/` 打包好的**单文件 Worker**（约 49 KB，无依赖、无 `import`），整份复制粘贴就能上线：
+仓库根目录的 [index.js](./index.js) 是从 `src/` 打包生成的**单文件 Worker**，没有外部运行时依赖。按以下步骤部署。
 
 1. 打开 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create** → **Start with Hello World!**
 2. 删掉示例代码，把 [index.js](./index.js) 的全部内容粘进去 → **Deploy**
@@ -112,7 +114,7 @@ git tag v2.0.1 && git push --tags
 
 ## 配置
 
-所有配置都是 Worker 环境变量（`wrangler.jsonc` 的 `vars`，或控制台里的 Variables）。
+可以在 `wrangler.jsonc` 的 `vars` 或控制台的 Variables 中设置以下环境变量。表中的默认值来自仓库的 Wrangler 配置。直接粘贴单文件时，未设置的 `VERSION` 显示为 `dev`。
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
@@ -121,7 +123,7 @@ git tag v2.0.1 && git push --tags
 | `UPSTREAM_TIMEOUT_MS` | `0` | 上游超时（毫秒），`0` 表示不限制，避免大文件下载被中途掐断 |
 | `MAX_REDIRECTS` | `8` | 最多跟随多少次重定向（1–20） |
 | `VERSION` | `2.0.0` | 只用于 `/healthz` 和页面页脚展示 |
-| `COMMIT` | 空 | 同上，CI 部署时会写入提交 SHA 的前 7 位 |
+| `COMMIT` | 空 | 部署工作流传入提交 SHA，用于标识构建版本 |
 
 白名单示例：
 
@@ -154,10 +156,10 @@ curl -L -o app.tar.gz "https://你的域名/https://github.com/o/r/archive/refs/
 git clone https://你的域名/https://github.com/octocat/Hello-World.git
 ```
 
-私有仓库把 token 放在**代理域名之前**（Basic Auth）：
+访问私有仓库时，只使用自己控制或信任的代理。在 Git 提示输入密码时提供访问令牌，避免令牌出现在命令历史和仓库的远程地址中。
 
 ```bash
-git clone https://<TOKEN>@你的域名/https://github.com/owner/private-repo.git
+git clone https://你的用户名@你的域名/https://github.com/owner/private-repo.git
 ```
 
 代理只会对 git 请求转发 `Authorization`；普通下载请求里的凭据一律丢弃。
@@ -173,7 +175,7 @@ curl https://你的域名/healthz
 
 ```bash
 npm install
-npm test          # node:test，45 个用例，全部使用 mock fetch，不访问网络
+npm test          # 用 node:test 运行本地测试
 npm run check     # wrangler deploy --dry-run，检查打包体积与配置
 npm run bundle    # 重新生成根目录 index.js（单文件版）
 npx wrangler dev  # 本地跑起来，默认 http://127.0.0.1:8787
@@ -186,7 +188,12 @@ index.js      单文件构建产物（npm run bundle 生成，直接粘进控制
 src/
   index.js    Worker 入口，导出 { fetch }
   app.js      路由：落地页 / healthz / 代理分发 / 错误页
-  router.js   URL 解析与域名白名单（唯一的 SSRF 边界）
+  router.js   URL 解析与域名白名单
+  web.js      只读仓库页面及静态资源代理
+  repository-controls.js  只读导航、文档标签和目录
+  repository-details.js   提交信息与仓库侧栏
+  visitors.js 访客统计
+  config.js   环境变量与默认值
   proxy.js    上游请求、重定向跟随、头过滤、流式回传
   pages.js    HTML/CSS 模板（落地页、错误页）
 scripts/
@@ -196,6 +203,8 @@ test/
   router.test.js  链接形态解析
   proxy.test.js   上游行为（重定向、鉴权、Range、重试）
   app.test.js     路由与状态码
+  repository-details.test.js  仓库元数据、导航和徽章
+  visitors.test.js            访客统计
 ```
 
 改动代理行为时，请同时补 `test/` 里的用例：`router.js` 的解析规则是整个项目的安全边界。改了 `src/` 记得跑一次 `npm run bundle`，否则粘出去的单文件版还是旧代码。
@@ -227,7 +236,7 @@ test/
 | jsDelivr | 有开关 | 移除（体积上限 / release 不支持，容易 404） |
 | 请求头 | 全量转发 | 白名单转发 |
 | 重定向 | 递归 `proxy()` | 服务端跟随 + 跳数上限 + 断连重试 |
-| 测试 / CI | 无 | `node:test` 45 用例 + GitHub Actions |
+| 测试 / CI | 无 | `node:test` + GitHub Actions |
 | 落地页 | 单行输入框 | 校验、示例、健康状态、深浅色、中英切换 |
 
 原版的链接格式完全兼容：`https://域名/https://github.com/...`、`https://域名/?q=https://github.com/...`（会自动 301 到新格式）都还能用。
@@ -250,7 +259,7 @@ Worker 只做转发，速度取决于 Cloudflare 到 GitHub CDN 的链路。本�
 不能。白名单是硬编码的 GitHub 域名，这是故意的安全设计。需要别的站点请 fork 后改 `src/router.js` 的 `ALLOWED_HOSTS`。
 
 **Q：免费额度够用吗？**
-Workers 免费版每天 10 万次请求，单次响应体不占 Worker CPU（流式转发），个人和小团队日常用足够。
+用量取决于访客数和访问内容。一次仓库浏览可能触发多次页面、样式和图片请求。请对照 Cloudflare 控制台中的实际用量和套餐配额评估。
 
 ## 致谢与许可
 
