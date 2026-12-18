@@ -199,7 +199,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
   }
 
   if (rawTarget.startsWith('_static/')) {
-    return staticAsset(request, rawTarget.slice(8), deps.fetch);
+    return staticAsset(request, rawTarget.slice(8), deps.fetch, config);
   }
   const parsed = parseTarget(rawTarget, { whitelist: config.whitelist });
   if (!parsed.ok) {
