@@ -55,8 +55,45 @@ function repositoryPath(path) {
 
 const OWNER_REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+// Single-segment github.com paths that belong to GitHub itself, not to a user
+// or organisation profile. Keep "github" out: github.com/github is a profile.
+const RESERVED_PROFILE_PATHS = new Set([
+  'about', 'account', 'admin', 'api', 'apps', 'authentication', 'blog', 'business',
+  'careers', 'changelog', 'chat', 'codespaces', 'collections', 'community', 'compare',
+  'contact', 'copilot', 'customer-stories', 'dashboard', 'dashboard-feed', 'developer',
+  'developers', 'docs', 'download', 'downloads', 'education', 'enterprise', 'events',
+  'explore', 'features', 'feedback', 'gist', 'gists', 'home', 'hovercards',
+  'integrations', 'issues', 'join', 'login', 'logout', 'marketplace', 'mobile', 'new',
+  'notifications', 'oauth', 'open-source', 'organizations', 'orgs', 'packages', 'pages',
+  'partners', 'password_reset', 'pricing', 'privacy', 'products', 'profile', 'pulls',
+  'readme', 'releases', 'resources', 'search', 'security', 'sessions', 'settings',
+  'signin', 'signout', 'signup', 'site', 'solutions', 'sponsors', 'stars', 'status',
+  'support', 'team', 'teams', 'terms', 'topics', 'training', 'trending', 'trust-center',
+  'users', 'watching', 'webhooks', 'welcome', 'why-github', 'workspace',
+]);
+
+// GitHub login names: letters, digits and hyphens, at most 39 characters.
+const PROFILE_NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+
 /**
- * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'|'page'} TargetMode
+ * Recognise a GitHub user / organisation profile root (`/<login>`).
+ * Only the bare profile path is accepted here; tabs such as
+ * `?tab=repositories` travel in the query string and are kept by parseTarget.
+ *
+ * @param {string} path
+ * @returns {string | null} The login, or null when the path is not a profile.
+ */
+export function profilePath(path) {
+  const segments = path.split('/').filter(Boolean);
+  if (segments.length !== 1) return null;
+  const login = segments[0];
+  if (!PROFILE_NAME_RE.test(login)) return null;
+  if (RESERVED_PROFILE_PATHS.has(login.toLowerCase())) return null;
+  return login;
+}
+
+/**
+ * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'|'page'|'profile'} TargetMode
  *
  * @typedef {Object} Target
  * @property {string} href         Absolute upstream URL.
@@ -190,6 +227,10 @@ export function parseTarget(rawPath, options = {}) {
       url.hostname = host;
       url.searchParams.delete('gh-view');
       target = { href: url.href, host, mode: 'page', original };
+    } else if (!url.port && profilePath(path)) {
+      url.hostname = host;
+      url.searchParams.delete('gh-view');
+      target = { href: url.href, host, mode: 'profile', original };
     } else {
       return { ok: false, reason: 'webpage', href: original, host };
     }
@@ -233,7 +274,10 @@ export function parseTarget(rawPath, options = {}) {
   // input from producing a confusing upstream 404.
   if (host === 'github.com') {
     const [, owner, repo] = path.split('/');
-    if (!isOwnerOrRepo(owner || '') || !isOwnerOrRepo((repo || '').replace(/\.git$/, ''))) {
+    if (
+      !isOwnerOrRepo(owner || '') ||
+      (target.mode !== 'profile' && !isOwnerOrRepo((repo || '').replace(/\.git$/, '')))
+    ) {
       return { ok: false, reason: 'shape', href: original, host };
     }
   }

@@ -2,7 +2,7 @@
 
 **简体中文** | [English](./README.en.md)
 
-> GitHub 文件 / Release / 仓库加速代理，跑在 Cloudflare Workers 上。
+> GitHub 文件 / Release / 仓库与作者主页加速代理，跑在 Cloudflare Workers 上。
 > 这是 [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) 的现代化重写版：ES Module、零依赖、只放行 GitHub 自家的域名、带测试与 CI。
 
 [![CI](https://github.com/4KAForever11/gh-proxy-next/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
@@ -53,6 +53,7 @@ https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.4
 | `gist.github.com/user/id/raw/file` | `gist.githubusercontent.com` |
 | `gist.githubusercontent.com/...` | 原样转发 |
 | `github.com/o/r.git` （`git clone` / `git fetch`） | `info/refs` + `git-upload-pack`，支持私有仓库 token |
+| `github.com/USER` | 只读作者 / 组织主页，支持 `?tab=repositories` 等标签页 |
 
 ### 浏览公开仓库
 
@@ -65,6 +66,16 @@ https://gh-proxy.gdpicp.top/https://github.com/4KAForever11/gh-proxy-next
 支持只读浏览仓库首页、README、目录、代码、提交、Issues、PR 和 Releases 的静态内容。点击文件进入预览，点击 Raw 获取原文件。直接粘贴原有 blob 链接仍返回 raw 文件。顶部 ZIP 下载默认分支源码。
 
 页面不运行上游脚本，不转发登录凭据。动态菜单、部分评论和外部图片可能不可用。登录、搜索、评论和修改操作请到 GitHub 官网完成。仍不支持 `git push`。
+
+### 浏览作者主页
+
+在完整的 GitHub 作者或组织主页地址前加上代理域名和斜杠，或在首页选择「作者主页」示例。
+
+```text
+https://gh-proxy.gdpicp.top/https://github.com/4KAForever11
+```
+
+只读展示头像、简介、置顶仓库、成就和仓库列表，顶部的 Repositories / Stars / Followers / Following 标签页以及主页里的仓库链接都会留在代理内。同样不运行上游脚本，登录与修改操作请到 GitHub 官网完成。`/settings`、`/notifications` 等 GitHub 保留路径不会被当作作者主页。
 
 ## 快速部署
 
@@ -189,7 +200,7 @@ src/
   index.js    Worker 入口，导出 { fetch }
   app.js      路由：落地页 / healthz / 代理分发 / 错误页
   router.js   URL 解析与域名白名单
-  web.js      只读仓库页面及静态资源代理
+  web.js      只读仓库 / 作者主页及静态资源代理
   repository-controls.js  只读导航、文档标签和目录
   repository-details.js   提交信息与仓库侧栏
   visitors.js 访客统计

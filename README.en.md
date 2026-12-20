@@ -2,7 +2,7 @@
 
 [简体中文](./README.md) | **English**
 
-> A Cloudflare Worker for downloading GitHub files, release assets and source archives, browsing public repositories, and cloning repositories over HTTPS.
+> A Cloudflare Worker for downloading GitHub files, release assets and source archives, browsing public repositories and profiles, and cloning repositories over HTTPS.
 > This rewrite of [hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy) uses ES modules, has no runtime dependencies, and restricts upstream requests to GitHub hosts.
 
 [![CI](https://github.com/4KAForever11/gh-proxy-next/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
@@ -53,6 +53,7 @@ In the examples below, `o` is the owner and `r` is the repository name.
 | `gist.github.com/user/id/raw/file` | `gist.githubusercontent.com` |
 | `gist.githubusercontent.com/...` | Forwards the request directly |
 | `github.com/o/r.git` for `git clone` or `git fetch` | Uses `info/refs` and `git-upload-pack`. Private repositories can use token authentication. |
+| `github.com/USER` | Read-only user or organization profile, including tabs such as `?tab=repositories` |
 
 ### Browse public repositories
 
@@ -65,6 +66,16 @@ https://gh-proxy.gdpicp.top/https://github.com/4KAForever11/gh-proxy-next
 Read-only browsing covers the repository overview, README, directories, files, commits, issues, pull requests, and releases. Select a file to preview it, **Raw** to get its contents, or **ZIP** to download the default branch. Pasting a `blob` URL directly still returns the raw file.
 
 The Worker disables upstream scripts and discards login credentials when serving pages. Some menus, comments, and external images may be unavailable. Use GitHub directly to sign in, search, comment, or make changes. The proxy does not support `git push`.
+
+### Browse public profiles
+
+Prefix a full GitHub user or organization profile URL with your proxy address and a slash, or choose the profile example on the home page.
+
+```text
+https://gh-proxy.gdpicp.top/https://github.com/4KAForever11
+```
+
+Read-only pages show the avatar, bio, pinned repositories, achievements, and repository list. The Repositories, Stars, Followers, and Following tabs, along with repository links on the page, stay inside the proxy. Upstream scripts remain disabled; use GitHub directly to sign in or make changes. Reserved GitHub routes such as `/settings` and `/notifications` are not treated as profiles.
 
 ## Quick deployment
 
@@ -191,7 +202,7 @@ src/
   index.js    Worker entry point and VisitorCounter export
   app.js      Home page, health checks, routing, and errors
   router.js   URL parsing and host allowlist
-  web.js      Read-only repository pages and static assets
+  web.js      Read-only repository and profile pages and static assets
   repository-controls.js  Navigation, document tabs, and outlines
   repository-details.js   Commit metadata and repository sidebar
   visitors.js Visitor counter

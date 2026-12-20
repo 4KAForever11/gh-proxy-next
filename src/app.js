@@ -73,7 +73,7 @@ function describeFailure(failure) {
         status: 400,
         title: '暂不支持此页面',
         message:
-          '请使用公开仓库、目录、发布页或文件链接。登录和修改操作请前往 GitHub。',
+          '请使用公开仓库、作者主页、目录、发布页或文件链接。登录和修改操作请前往 GitHub。',
       };
     case 'push':
       return {
@@ -213,7 +213,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
   }
 
   try {
-    if (parsed.target.mode === 'page') {
+    if (parsed.target.mode === 'page' || parsed.target.mode === 'profile') {
       return await repositoryPage(request, parsed.target.href, config, deps.fetch);
     }
     return await proxyTarget(request, parsed.target, config, deps);

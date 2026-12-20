@@ -122,6 +122,104 @@ function repositoryPath(path) {
 }
 __name(repositoryPath, "repositoryPath");
 var OWNER_REPO_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+var RESERVED_PROFILE_PATHS = /* @__PURE__ */ new Set([
+  "about",
+  "account",
+  "admin",
+  "api",
+  "apps",
+  "authentication",
+  "blog",
+  "business",
+  "careers",
+  "changelog",
+  "chat",
+  "codespaces",
+  "collections",
+  "community",
+  "compare",
+  "contact",
+  "copilot",
+  "customer-stories",
+  "dashboard",
+  "dashboard-feed",
+  "developer",
+  "developers",
+  "docs",
+  "download",
+  "downloads",
+  "education",
+  "enterprise",
+  "events",
+  "explore",
+  "features",
+  "feedback",
+  "gist",
+  "gists",
+  "home",
+  "hovercards",
+  "integrations",
+  "issues",
+  "join",
+  "login",
+  "logout",
+  "marketplace",
+  "mobile",
+  "new",
+  "notifications",
+  "oauth",
+  "open-source",
+  "organizations",
+  "orgs",
+  "packages",
+  "pages",
+  "partners",
+  "password_reset",
+  "pricing",
+  "privacy",
+  "products",
+  "profile",
+  "pulls",
+  "readme",
+  "releases",
+  "resources",
+  "search",
+  "security",
+  "sessions",
+  "settings",
+  "signin",
+  "signout",
+  "signup",
+  "site",
+  "solutions",
+  "sponsors",
+  "stars",
+  "status",
+  "support",
+  "team",
+  "teams",
+  "terms",
+  "topics",
+  "training",
+  "trending",
+  "trust-center",
+  "users",
+  "watching",
+  "webhooks",
+  "welcome",
+  "why-github",
+  "workspace"
+]);
+var PROFILE_NAME_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+function profilePath(path) {
+  const segments = path.split("/").filter(Boolean);
+  if (segments.length !== 1) return null;
+  const login = segments[0];
+  if (!PROFILE_NAME_RE.test(login)) return null;
+  if (RESERVED_PROFILE_PATHS.has(login.toLowerCase())) return null;
+  return login;
+}
+__name(profilePath, "profilePath");
 function canonicalHost(hostname) {
   return hostname.toLowerCase().replace(/^www\./, "");
 }
@@ -202,6 +300,10 @@ function parseTarget(rawPath, options = {}) {
       url.hostname = host;
       url.searchParams.delete("gh-view");
       target = { href: url.href, host, mode: "page", original };
+    } else if (!url.port && profilePath(path)) {
+      url.hostname = host;
+      url.searchParams.delete("gh-view");
+      target = { href: url.href, host, mode: "profile", original };
     } else {
       return { ok: false, reason: "webpage", href: original, host };
     }
@@ -241,7 +343,7 @@ function parseTarget(rawPath, options = {}) {
   }
   if (host === "github.com") {
     const [, owner, repo] = path.split("/");
-    if (!isOwnerOrRepo(owner || "") || !isOwnerOrRepo((repo || "").replace(/\.git$/, ""))) {
+    if (!isOwnerOrRepo(owner || "") || target.mode !== "profile" && !isOwnerOrRepo((repo || "").replace(/\.git$/, ""))) {
       return { ok: false, reason: "shape", href: original, host };
     }
   }
@@ -376,7 +478,7 @@ function landingPage(prefix, version, hasCounter = false) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F \xB7 gh-proxy-next</title>
-<meta name="description" content="Release \u9644\u4EF6\u3001\u6E90\u7801\u5305\u3001raw \u6587\u4EF6\u4E0E git clone \u7684 GitHub \u52A0\u901F\u4EE3\u7406\uFF0C\u90E8\u7F72\u5728 Cloudflare Workers\u3002">
+<meta name="description" content="GitHub \u4F5C\u8005\u4E3B\u9875\u3001\u4ED3\u5E93\u9875\u9762\u3001Release \u9644\u4EF6\u3001\u6E90\u7801\u5305\u3001raw \u6587\u4EF6\u4E0E git clone \u7684\u52A0\u901F\u4EE3\u7406\uFF0C\u90E8\u7F72\u5728 Cloudflare Workers\u3002">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%230f766e'/%3E%3Cpath d='M10 22 22 10M13 10h9v9' stroke='white' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
 <style>${SHARED_CSS}</style>
 </head>
@@ -396,7 +498,7 @@ function landingPage(prefix, version, hasCounter = false) {
   <main>
     <p class="eyebrow" data-i18n="eyebrow">Cloudflare Workers \xB7 \u5F00\u6E90</p>
     <h1 data-i18n="title">GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F</h1>
-    <p class="lede" data-i18n="lede">\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002</p>
+    <p class="lede" data-i18n="lede">\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u4E0E\u4F5C\u8005\u4E3B\u9875\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002</p>
 
     <form id="form" novalidate>
       <label class="sr-only" for="url">GitHub URL</label>
@@ -423,6 +525,7 @@ function landingPage(prefix, version, hasCounter = false) {
       <h2 data-i18n="examples.title">\u8BD5\u8BD5\u8FD9\u4E9B</h2>
       <div class="chips" id="chips">
         <button class="chip" type="button" data-url="https://github.com/4KAForever11/gh-proxy-next" data-i18n="examples.repo">\u4ED3\u5E93\u4E3B\u9875</button>
+        <button class="chip" type="button" data-url="https://github.com/4KAForever11" data-i18n="examples.profile">\u4F5C\u8005\u4E3B\u9875</button>
         <button class="chip" type="button" data-url="https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip" data-i18n="examples.release">Release \u9644\u4EF6</button>
         <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" data-i18n="examples.archive">\u6E90\u7801\u5305</button>
         <button class="chip" type="button" data-url="https://raw.githubusercontent.com/octocat/Hello-World/master/README" data-i18n="examples.raw">raw \u6587\u4EF6</button>
@@ -467,15 +570,17 @@ function landingPage(prefix, version, hasCounter = false) {
   var ORIGIN = /^https?:$/.test(location.protocol) ? location.origin : 'https://your-domain.example';
   var HOSTS = ['github.com','codeload.github.com','raw.githubusercontent.com','gist.githubusercontent.com','gist.github.com','release-assets.githubusercontent.com','objects.githubusercontent.com','github-releases.githubusercontent.com'];
   var STORE_KEY = 'gh-proxy-next:lang';
+  // Single-segment github.com paths that are GitHub pages, not user profiles.
+  var PROFILE_RESERVED = 'about account admin api apps authentication blog business careers changelog chat codespaces collections community compare contact copilot customer-stories dashboard dashboard-feed developer developers docs download downloads education enterprise events explore features feedback gist gists home hovercards integrations issues join login logout marketplace mobile new notifications oauth open-source organizations orgs packages pages partners password_reset pricing privacy products profile pulls readme releases resources search security sessions settings signin signout signup site solutions sponsors stars status support team teams terms topics training trending trust-center users watching webhooks welcome why-github workspace'.split(' ');
   var I18N = {
     zh: {
       'status.checking':'\u68C0\u6D4B\u4E2D','status.ok':'\u670D\u52A1\u6B63\u5E38','status.fail':'\u72B6\u6001\u672A\u77E5',
       'eyebrow':'Cloudflare Workers \xB7 \u5F00\u6E90','title':'GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F',
-      'lede':'\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002',
+      'lede':'\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u4E0E\u4F5C\u8005\u4E3B\u9875\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002',
       'placeholder':'https://github.com/owner/repo',
       'action.generate':'\u751F\u6210\u94FE\u63A5','result.ready':'\u52A0\u901F\u94FE\u63A5\u5DF2\u751F\u6210','action.copy':'\u590D\u5236','action.open':'\u6253\u5F00',
       'result.tip':'\u4E5F\u53EF\u4EE5\u76F4\u63A5\u628A\u5B83\u4EA4\u7ED9 aria2\u3001curl \u6216\u6D4F\u89C8\u5668\u4E0B\u8F7D\u3002',
-      'examples.repo':'\u4ED3\u5E93\u4E3B\u9875','mode.page':'\u4ED3\u5E93\u7F51\u9875','examples.title':'\u8BD5\u8BD5\u8FD9\u4E9B','examples.release':'Release \u9644\u4EF6','examples.archive':'\u6E90\u7801\u5305','examples.raw':'raw \u6587\u4EF6','examples.blob':'blob \u9875\u9762',
+      'examples.repo':'\u4ED3\u5E93\u4E3B\u9875','examples.profile':'\u4F5C\u8005\u4E3B\u9875','mode.page':'\u4ED3\u5E93\u7F51\u9875','mode.profile':'PROFILE','examples.title':'\u8BD5\u8BD5\u8FD9\u4E9B','examples.release':'Release \u9644\u4EF6','examples.archive':'\u6E90\u7801\u5305','examples.raw':'raw \u6587\u4EF6','examples.blob':'blob \u9875\u9762',
       'features.stream.title':'\u6D41\u5F0F\u8F6C\u53D1','features.stream.body':'\u4E0D\u843D\u5730\u3001\u4E0D\u6539\u5199\u5185\u5BB9\uFF0C\u652F\u6301 Range \u65AD\u70B9\u7EED\u4F20\u548C\u5927\u6587\u4EF6\u3002',
       'features.clone.title':'git clone','features.clone.body':'\u652F\u6301 smart HTTP \u514B\u9686\uFF0C\u516C\u5F00\u4E0E\u79C1\u6709\u4ED3\u5E93\u90FD\u80FD\u8D70\u4EE3\u7406\u3002',
       'features.hosts.title':'\u53EA\u4EE3\u7406 GitHub','features.hosts.body':'\u4E25\u683C\u767D\u540D\u5355\uFF0C\u4E0D\u4F1A\u53D8\u6210\u5F00\u653E\u4EE3\u7406\uFF1B\u4E0D\u4FDD\u5B58\u4EFB\u4F55\u94FE\u63A5\u6216\u51ED\u636E\u3002',
@@ -483,18 +588,18 @@ function landingPage(prefix, version, hasCounter = false) {
       'footer.based':'\u57FA\u4E8E','footer.visitors':'\u7D2F\u8BA1\u8BBF\u5BA2','footer.repo':'\u672C\u9879\u76EE\u6E90\u7801',
       'err.empty':'\u5148\u7C98\u8D34\u4E00\u4E2A GitHub \u94FE\u63A5\u3002','err.invalid':'\u8FD9\u4E0D\u662F\u4E00\u4E2A\u6709\u6548\u7684\u94FE\u63A5\u3002',
       'err.host':'\u53EA\u652F\u6301 GitHub \u57DF\u540D\uFF1Agithub.com\u3001raw.githubusercontent.com\u3001codeload.github.com\u3001gist.githubusercontent.com\u3002',
-      'err.page':'\u8BF7\u7C98\u8D34\u516C\u5F00\u4ED3\u5E93\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002',
+      'err.page':'\u8BF7\u7C98\u8D34\u516C\u5F00\u4ED3\u5E93\u3001\u4F5C\u8005\u4E3B\u9875\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002',
       'err.push':'\u4E0D\u652F\u6301 push\uFF0C\u53EA\u63D0\u4F9B\u53EA\u8BFB\u4EE3\u7406\u3002','err.generic':'\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u3002',
       'copied':'\u5DF2\u590D\u5236','copy.failed':'\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u3002','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     },
     en: {
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
       'eyebrow':'Cloudflare Workers \xB7 open source','title':'GitHub repository & file proxy',
-      'lede':'Browse public repositories, download releases and source archives, or use raw files and git clone.',
+      'lede':'Browse public repositories and profiles, download releases and source archives, or use raw files and git clone.',
       'placeholder':'https://github.com/owner/repo',
       'action.generate':'Get link','result.ready':'Your accelerated link','action.copy':'Copy','action.open':'Open',
       'result.tip':'Paste it into aria2, curl or any browser.',
-      'examples.repo':'Repository','mode.page':'REPO','examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
+      'examples.repo':'Repository','examples.profile':'Profile','mode.page':'REPO','mode.profile':'PROFILE','examples.title':'Try one','examples.release':'Release asset','examples.archive':'Source archive','examples.raw':'Raw file','examples.blob':'Blob page',
       'features.stream.title':'Streamed','features.stream.body':'No buffering or rewriting. Range requests and large files work.',
       'features.clone.title':'git clone','features.clone.body':'Smart HTTP cloning, public and private repositories.',
       'features.hosts.title':'GitHub only','features.hosts.body':'Strict allowlist. Not an open proxy, no links or credentials stored.',
@@ -502,7 +607,7 @@ function landingPage(prefix, version, hasCounter = false) {
       'footer.based':'based on','footer.visitors':'Unique visitors','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
       'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
-      'err.page':'Enter a public repository, directory, release or file URL.',
+      'err.page':'Enter a public repository, profile, directory, release or file URL.',
       'err.push':'Push is not supported; this proxy is read-only.','err.generic':'Could not build the link. Check the URL.',
       'copied':'Copied','copy.failed':'Copy failed \u2014 select it manually.','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     }
@@ -540,6 +645,11 @@ function landingPage(prefix, version, hasCounter = false) {
     document.getElementById('statusText').textContent = text || t('status.' + state);
   }
 
+  function isProfilePath(pathname) {
+    var match = /^\\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\\/?$/.exec(pathname);
+    return !!match && PROFILE_RESERVED.indexOf(match[1].toLowerCase()) === -1;
+  }
+
   function normalize(value) {
     var v = String(value || '').trim();
     if (!v) throw new Error(t('err.empty'));
@@ -552,8 +662,9 @@ function landingPage(prefix, version, hasCounter = false) {
     var host = url.hostname.toLowerCase().replace(/^www\\./, '');
     if (HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
     if (url.username || url.password || url.port) throw new Error(t('err.invalid'));
-    if (host === 'github.com' && !/^\\/[^/]+\\/[^/]+(?:\\/|$)/.test(url.pathname)) {
-      throw new Error(t('err.page'));
+    if (host === 'github.com') {
+      var repoPath = /^\\/[^/]+\\/[^/]+(?:\\/|$)/.test(url.pathname);
+      if (!repoPath && !isProfilePath(url.pathname)) throw new Error(t('err.page'));
     }
     url.protocol = 'https:';
     return ORIGIN + PREFIX + url.href;
@@ -565,6 +676,7 @@ function landingPage(prefix, version, hasCounter = false) {
     if (/(?:raw\\.githubusercontent\\.com|\\/blob\\/|\\/raw\\/)/.test(href)) return 'raw';
     if (/(?:info\\/refs|git-upload-pack)/.test(href)) return 'git';
     if (/gist/.test(href)) return 'gist';
+    if (/\\/github\\.com\\/[^/?#]+\\/?(?:[?#]|$)/.test(href)) return 'profile';
     return href.includes('://github.com/') ? 'page' : 'other';
   }
 
@@ -721,6 +833,7 @@ ul.supported li{margin:4px 0}
     <div class="error-card">
       <h2>\u652F\u6301\u7684\u94FE\u63A5</h2>
       <ul class="supported">
+        <li>github.com/USER \uFF08\u4F5C\u8005 / \u7EC4\u7EC7\u4E3B\u9875\uFF0C\u652F\u6301 ?tab=repositories \u7B49\u6807\u7B7E\u9875\uFF09</li>
         <li>github.com/OWNER/REPO/releases/download/TAG/FILE</li>
         <li>github.com/OWNER/REPO/archive/refs/heads/BRANCH.zip</li>
         <li>github.com/OWNER/REPO/blob/REF/PATH</li>
@@ -1097,11 +1210,17 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
   const response = new Response(upstream.body, { status: upstream.status, headers });
   if (request.method === "HEAD") return response;
   const path = new URL(href).pathname;
-  const repo = path.split("/").slice(1, 3).join("/");
-  const root = escapeHtml(config.prefix + "https://github.com/" + repo);
-  const rawPath = path.slice(repo.length + 1).replace(/^\/blob\//, "/raw/");
+  const profile = profilePath(path);
+  const repo = profile ? "" : path.split("/").slice(1, 3).join("/");
+  const root = escapeHtml(config.prefix + "https://github.com/" + (profile || repo));
+  const rawPath = profile ? "" : path.slice(repo.length + 1).replace(/^\/blob\//, "/raw/");
   const raw = rawPath.startsWith("/raw/") ? `<a href="${root}${escapeHtml(rawPath)}">Raw</a>` : "";
-  const bar = `<nav style="display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;align-items:center;border-bottom:1px solid #8885;font:14px system-ui;overflow-wrap:anywhere">
+  const navStyle = "display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;align-items:center;border-bottom:1px solid #8885;font:14px system-ui;overflow-wrap:anywhere";
+  const bar = profile ? `<nav style="${navStyle}">
+    <a href="${escapeHtml(config.prefix)}">gh-proxy / \u53EA\u8BFB</a><strong><a href="${root}">${escapeHtml(profile)}</a></strong>
+    <a href="${root}?tab=repositories">Repositories</a><a href="${root}?tab=stars">Stars</a>
+    <a href="${root}?tab=followers">Followers</a><a href="${root}?tab=following">Following</a>
+    <a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>` : `<nav style="${navStyle}">
     <a href="${escapeHtml(config.prefix)}">gh-proxy / \u53EA\u8BFB</a><strong><a href="${root}">${repo}</a></strong>
     <a href="${root}/releases">Releases</a><a href="${root}/issues">Issues</a>
     <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>`;
@@ -1152,11 +1271,11 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
   } }).on("body", { element(el) {
     el.prepend(bar, { html: true });
   } });
-  if (upstream.ok && (path === "/" + repo || path === "/" + repo + "/" || /^\/(tree|blob)\//.test(path.slice(repo.length + 1)))) {
+  if (!profile && upstream.ok && (path === "/" + repo || path === "/" + repo + "/" || /^\/(tree|blob)\//.test(path.slice(repo.length + 1)))) {
     addRepositoryDetails(rewriter, repo, path, config, fetcher);
     addReadOnlyControls(rewriter, root, rawPath, new URL(request.url).origin);
   }
-  if (path.startsWith("/" + repo + "/releases/expanded_assets/")) {
+  if (!profile && path.startsWith("/" + repo + "/releases/expanded_assets/")) {
     rewriter.onDocument({ end(end) {
       end.append(bar, { html: true });
     } });
@@ -1388,7 +1507,7 @@ function describeFailure(failure) {
       return {
         status: 400,
         title: "\u6682\u4E0D\u652F\u6301\u6B64\u9875\u9762",
-        message: "\u8BF7\u4F7F\u7528\u516C\u5F00\u4ED3\u5E93\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002\u767B\u5F55\u548C\u4FEE\u6539\u64CD\u4F5C\u8BF7\u524D\u5F80 GitHub\u3002"
+        message: "\u8BF7\u4F7F\u7528\u516C\u5F00\u4ED3\u5E93\u3001\u4F5C\u8005\u4E3B\u9875\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002\u767B\u5F55\u548C\u4FEE\u6539\u64CD\u4F5C\u8BF7\u524D\u5F80 GitHub\u3002"
       };
     case "push":
       return {
@@ -1502,7 +1621,7 @@ async function handleRequest(request, env = {}, deps = {}) {
     return fail(config, { ...described, originalUrl: parsed.href }, headOnly);
   }
   try {
-    if (parsed.target.mode === "page") {
+    if (parsed.target.mode === "page" || parsed.target.mode === "profile") {
       return await repositoryPage(request, parsed.target.href, config, deps.fetch);
     }
     return await proxyTarget(request, parsed.target, config, deps);

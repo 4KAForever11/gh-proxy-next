@@ -9,6 +9,7 @@
 - 根目录新增单文件构建 `index.js`（约 49 KB、无依赖、无 `import`）：整份复制粘贴进 Cloudflare 控制台即可部署，不需要 Node 或 Wrangler。
 - 新增 `npm run bundle`（`scripts/bundle.mjs`）：从 `src/` 重新生成 `index.js`，生成前校验「不含 import、有 default export」，不合格就不落盘。
 - README 增加「零工具部署」，控制台部署步骤改为直接粘贴单文件；CI 增加 `index.js` 与源码同步校验。
+- 新增作者 / 组织主页代理：在代理地址后拼 `https://github.com/<用户名>` 即可只读浏览公开主页（含 `?tab=repositories`、`stars`、`followers`、`following` 等标签页），页内导航、头像与样式都留在代理内；首页新增「作者主页」示例，GitHub 保留路径（`/settings`、`/notifications` 等）不会被误判为主页。
 
 ## 2.0.0 — 2026-12-04
 

@@ -1,4 +1,4 @@
-import { parseTarget } from './router.js';
+import { parseTarget, profilePath } from './router.js';
 import { escapeHtml } from './pages.js';
 import { addRepositoryDetails } from './repository-details.js';
 import { addReadOnlyControls } from './repository-controls.js';
@@ -123,11 +123,19 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
   if (request.method === 'HEAD') return response;
 
   const path = new URL(href).pathname;
-  const repo = path.split('/').slice(1, 3).join('/');
-  const root = escapeHtml(config.prefix + 'https://github.com/' + repo);
-  const rawPath = path.slice(repo.length + 1).replace(/^\/blob\//, '/raw/');
+  const profile = profilePath(path);
+  const repo = profile ? '' : path.split('/').slice(1, 3).join('/');
+  const root = escapeHtml(config.prefix + 'https://github.com/' + (profile || repo));
+  const rawPath = profile ? '' : path.slice(repo.length + 1).replace(/^\/blob\//, '/raw/');
   const raw = rawPath.startsWith('/raw/') ? `<a href="${root}${escapeHtml(rawPath)}">Raw</a>` : '';
-  const bar = `<nav style="display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;align-items:center;border-bottom:1px solid #8885;font:14px system-ui;overflow-wrap:anywhere">
+  const navStyle = 'display:flex;gap:16px;flex-wrap:wrap;padding:12px 16px;align-items:center;border-bottom:1px solid #8885;font:14px system-ui;overflow-wrap:anywhere';
+  const bar = profile
+    ? `<nav style="${navStyle}">
+    <a href="${escapeHtml(config.prefix)}">gh-proxy / 只读</a><strong><a href="${root}">${escapeHtml(profile)}</a></strong>
+    <a href="${root}?tab=repositories">Repositories</a><a href="${root}?tab=stars">Stars</a>
+    <a href="${root}?tab=followers">Followers</a><a href="${root}?tab=following">Following</a>
+    <a style="margin-left:auto" href="${escapeHtml(href)}">GitHub ↗</a></nav>`
+    : `<nav style="${navStyle}">
     <a href="${escapeHtml(config.prefix)}">gh-proxy / 只读</a><strong><a href="${root}">${repo}</a></strong>
     <a href="${root}/releases">Releases</a><a href="${root}/issues">Issues</a>
     <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a style="margin-left:auto" href="${escapeHtml(href)}">GitHub ↗</a></nav>`;
@@ -179,11 +187,11 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
       el.replace(`<a href="${escapeHtml(link)}">查看下载附件 / Assets</a>`, { html: true });
     } })
     .on('body', { element(el) { el.prepend(bar, { html: true }); } });
-  if (upstream.ok && (path === '/' + repo || path === '/' + repo + '/' || /^\/(tree|blob)\//.test(path.slice(repo.length + 1)))) {
+  if (!profile && upstream.ok && (path === '/' + repo || path === '/' + repo + '/' || /^\/(tree|blob)\//.test(path.slice(repo.length + 1)))) {
     addRepositoryDetails(rewriter, repo, path, config, fetcher);
     addReadOnlyControls(rewriter, root, rawPath, new URL(request.url).origin);
   }
-  if (path.startsWith('/' + repo + '/releases/expanded_assets/')) {
+  if (!profile && path.startsWith('/' + repo + '/releases/expanded_assets/')) {
     rewriter.onDocument({ end(end) { end.append(bar, { html: true }); } });
   }
   return rewriter.transform(response);
