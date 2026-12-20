@@ -32,7 +32,7 @@ https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.4
 
 | 现象 | 原因 |
 | --- | --- |
-| 输入仓库主页 / releases 页面后点下载，返回 `Not Found` | 原版对无法识别的路径会回落到 `https://hunshcn.github.io/gh-proxy/` + 路径，而这个静态站点现在返回 404，用户看到的就是一句 `Not Found` |
+| 输入仓库主页 / releases 页面后点下载，返回 `未找到` | 原版对无法识别的路径会回落到 `https://hunshcn.github.io/gh-proxy/` + 路径，而这个静态站点现在返回 404，用户看到的就是一句 `未找到` |
 | 部分链接 403 | 原版把浏览器的请求头整包转发给 GitHub，包含 `cookie`、`accept-encoding` 等 |
 | `jsDelivr` 加速开关形同虚设 | jsDelivr 有 20MB 体积上限，且不支持 release 资产，加速后反而更容易 404 |
 | 无法区分「网页」和「文件」 | 缺少明确的错误提示，用户不知道是自己贴错了链接 |
@@ -72,7 +72,7 @@ https://gh-proxy.gdpicp.top/https://github.com/4KAForever11/gh-proxy-next
 
 仓库根目录的 [index.js](./index.js) 是从 `src/` 打包生成的**单文件 Worker**，没有外部运行时依赖。按以下步骤部署。
 
-1. 打开 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **Create** → **Start with Hello World!**
+1. 打开 [Workers & Pages](https://dash.cloudflare.com/?to=/:account/workers-and-pages) → **创建** → **Start with Hello World!**
 2. 删掉示例代码，把 [index.js](./index.js) 的全部内容粘进去 → **Deploy**
 3. 需要自定义时，在 **Settings → Variables** 里加环境变量（见下方「配置」）
 4. 访问 `https://你的域名/healthz`，看到 `{"ok":true,...}` 即成功
@@ -123,7 +123,7 @@ git tag v2.0.1 && git push --tags
 | `UPSTREAM_TIMEOUT_MS` | `0` | 上游超时（毫秒），`0` 表示不限制，避免大文件下载被中途掐断 |
 | `MAX_REDIRECTS` | `8` | 最多跟随多少次重定向（1–20） |
 | `VERSION` | `2.0.0` | 只用于 `/healthz` 和页面页脚展示 |
-| `COMMIT` | 空 | 部署工作流传入提交 SHA，用于标识构建版本 |
+| `提交` | 空 | 部署工作流传入提交 SHA，用于标识构建版本 |
 
 白名单示例：
 
@@ -213,7 +213,7 @@ test/
 
 1. `npm test` 全绿；
 2. `npm run check` 打包成功；
-3. `wrangler dev` 后依次试：落地页、`/healthz`、`archive` 下载、`raw` 文件、`Range` 请求、`git clone`；
+3. `wrangler dev` 后依次试：落地页、`/healthz`、`归档` 下载、`原始` 文件、`Range` 请求、`git clone`；
 4. 部署后把 `https://你的域名/healthz` 的 `version` 与提交对应上。
 
 ## 安全说明
@@ -231,7 +231,7 @@ test/
 | 代码形态 | Service Worker 风格 `addEventListener` | ES Module `export default { fetch }` |
 | 依赖 | 需要打包工具 | 零依赖，`src/` 直接部署 |
 | 部署门槛 | 需要打包工具 | 复制根目录的 `index.js` 即可上线，或 `npm run deploy` |
-| 无法识别的链接 | 回落到静态站，返回裸 `Not Found` | 带说明的错误页，列出支持的链接形态 |
+| 无法识别的链接 | 回落到静态站，返回裸 `未找到` | 带说明的错误页，列出支持的链接形态 |
 | 域名白名单 | 无（可被当作开放代理） | 仅 GitHub 域名 + 每跳校验 |
 | jsDelivr | 有开关 | 移除（体积上限 / release 不支持，容易 404） |
 | 请求头 | 全量转发 | 白名单转发 |
@@ -266,4 +266,4 @@ Worker 只做转发，速度取决于 Cloudflare 到 GitHub CDN 的链路。本�
 - 原始项目：[hunshcn/gh-proxy](https://github.com/hunshcn/gh-proxy)（MIT），本项目的链接格式与思路来源于它；
 - 本项目：[MIT](./LICENSE)，版权归 2020 hunshcn 与 2026 gh-proxy-next contributors。
 
-如果这个项目帮你省了时间，去给原版点个 star 吧。
+如果这个项目帮你省了时间，点个 star 吧。
