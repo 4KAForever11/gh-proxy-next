@@ -102,6 +102,43 @@ test('public repository routes support read-only browsing', () => {
   }
 });
 
+test('user and organisation profiles are proxied as read-only pages', () => {
+  for (const url of [
+    'https://github.com/4KAForever11',
+    'https://github.com/4KAForever11/',
+    'https://github.com/github',
+    'https://www.github.com/4KAForever11?tab=repositories',
+  ]) {
+    const result = parseTarget(url);
+    assert.equal(result.ok, true, url);
+    assert.equal(result.target.mode, 'profile', url);
+    assert.equal(result.target.host, 'github.com', url);
+  }
+  const tab = parseTarget('https://github.com/4KAForever11?tab=repositories&gh-view=1');
+  assert.equal(tab.target.mode, 'profile');
+  assert.equal(tab.target.href, 'https://github.com/4KAForever11?tab=repositories');
+  assert.equal(parseTarget('github.com/4KAForever11').target.href, 'https://github.com/4KAForever11');
+});
+
+test('reserved single-segment GitHub routes are not mistaken for profiles', () => {
+  for (const path of ['login', 'settings', 'marketplace', 'search', 'explore', 'notifications', 'orgs', 'topics', 'new', 'pulls', 'issues', 'dashboard', 'sponsors', 'trending', 'about', 'pricing']) {
+    const result = parseTarget('https://github.com/' + path);
+    assert.equal(result.ok, false, path);
+    assert.equal(result.reason, 'webpage', path);
+  }
+  for (const path of ['4KAForever11.png', 'a_b', '-abc', 'abc-', 'a'.repeat(40)]) {
+    const result = parseTarget('https://github.com/' + path);
+    assert.equal(result.ok, false, path);
+  }
+});
+
+test('profile whitelisting uses the owner boundary', () => {
+  assert.equal(parseTarget('github.com/owner?tab=repositories', { whitelist: ['/owner/'] }).ok, true);
+  assert.equal(parseTarget('github.com/owner/repo', { whitelist: ['/owner/'] }).ok, true);
+  assert.equal(parseTarget('github.com/other', { whitelist: ['/owner/'] }).ok, false);
+  assert.equal(parseTarget('github.com/owner', { whitelist: ['/owner/repo/'] }).ok, false);
+});
+
 test('file preview is opt-in, preserving the direct blob download', () => {
   const file = 'https://github.com/owner/repo/blob/main/a.js';
   assert.equal(parseTarget(file).target.mode, 'raw');

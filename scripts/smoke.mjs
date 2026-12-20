@@ -101,6 +101,17 @@ await check('repository page has proxied links and no scripts', async () => {
   return 'read-only HTML';
 });
 
+await check('profile page has proxied links and no scripts', async () => {
+  const response = await fetch(url('https://github.com/octocat'), {
+    signal: AbortSignal.timeout(10_000),
+  });
+  expect(response.status === 200, `profile unavailable (status ${response.status})`);
+  const html = await response.text();
+  expect(html.includes('/https://github.com/octocat?tab=repositories'), 'missing profile tab links');
+  expect(!html.includes('<script'), 'unexpected script');
+  return 'read-only profile HTML';
+});
+
 await check('foreign host is refused', async () => {
   const response = await fetch(url('https://example.com/'), { signal: AbortSignal.timeout(10_000) });
   expect(response.status === 400, `expected 400, got ${response.status}`);

@@ -21,6 +21,19 @@ test('repository navigation preserves mount, hash and download semantics', () =>
   assert.equal(link('https://github.githubassets.com/assets/primer.css'), '/gh/_static/github.githubassets.com/assets/primer.css');
 });
 
+test('profile navigation stays inside the proxy and leaves GitHub pages external', () => {
+  const mounted = readConfig({ PREFIX: '/gh/' });
+  const profile = 'https://github.com/4KAForever11';
+  const link = value => webLink(value, profile, mounted);
+  assert.equal(link('/4KAForever11?tab=repositories'), '/gh/' + profile + '?tab=repositories');
+  assert.equal(link('?achievement=pull-shark&amp;tab=achievements'), '/gh/' + profile + '?achievement=pull-shark&tab=achievements');
+  assert.equal(link('/4KAForever11/gh-proxy-next'), '/gh/https://github.com/4KAForever11/gh-proxy-next');
+  assert.equal(link('/other'), '/gh/https://github.com/other');
+  assert.equal(link('/login'), 'https://github.com/login');
+  assert.equal(link('/settings/profile'), 'https://github.com/settings/profile');
+  assert.equal(link('https://avatars.githubusercontent.com/u/152171506?v=4'), '/gh/_static/avatars.githubusercontent.com/u/152171506?v=4');
+});
+
 test('public HTML requests omit cookies and authorization and validate redirects', async () => {
   const request = new Request('https://proxy.test/gh/' + repository, {
     headers: { authorization: 'unused', cookie: 'unused' },
@@ -330,4 +343,3 @@ test('persistent connection failures surface as a 502', async () => {
     (error) => error instanceof ProxyError && error.status === 502,
   );
 });
-
