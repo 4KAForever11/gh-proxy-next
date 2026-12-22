@@ -33,6 +33,6 @@
     "url": "https://github.com/4KAForever11/gh-proxy-next/issues"
   },
   "devDependencies": {
-    "wrangler": "^4.173.1"
+    "wrangler": "^4.176.0"
   }
 }
