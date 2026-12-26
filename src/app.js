@@ -11,6 +11,7 @@
  */
 
 import { readConfig } from './config.js';
+import { overview } from './overview.js';
 import { recordVisit } from './visitors.js';
 import { repositoryPage, staticAsset } from './web.js';
 import { extractRawTarget, parseTarget } from './router.js';
@@ -119,6 +120,7 @@ export async function handleRequest(request, env = {}, deps = {}) {
   const prefix = config.prefix;
 
   if (path === `${prefix}visitors`) return recordVisit(request, env.VISITORS);
+  if (path === `${prefix}overview`) return overview(request, config, deps.fetch);
   if (method === 'OPTIONS') return preflight();
 
   // Health check: available at the root and under the mount prefix.
@@ -174,7 +176,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
       );
     }
 
-    return html(landingPage(prefix, config.version, Boolean(env.VISITORS)), 200, headOnly);
+    const home = html(landingPage(prefix, config.version, Boolean(env.VISITORS)), 200, headOnly);
+    home.headers.set('content-security-policy', "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' https://cdn.busuanzi.cc");
+    return home;
   }
 
   if (prefix !== '/' && !path.startsWith(prefix)) {

@@ -83,6 +83,15 @@ h1{font-size:clamp(34px,7vw,54px);line-height:1.05;letter-spacing:-.035em;margin
 .primary:active{transform:translateY(1px)}
 .hint{min-height:1.5em;margin:10px 2px 0;font-size:13px;color:var(--muted)}
 .hint[data-kind=error]{color:var(--danger)}
+#settings{font-size:14px}
+#settings summary{cursor:pointer;color:var(--accent);width:fit-content;font-weight:600}
+#settings label{display:block;margin:14px 0 6px}
+#settings .fine{font-size:13px}
+#overview{overflow-wrap:anywhere;font-size:14px}
+#overview h2{font-size:18px;color:var(--ink);letter-spacing:0;text-transform:none}
+#overview nav{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}
+#overview ul{list-style:none;max-height:420px;overflow:auto;padding:0;margin:12px 0 0}
+#overview li{padding:7px 0;border-top:1px solid var(--line)}
 .result{margin-top:22px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:16px 16px 14px}
 .result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px}
 .tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:3px 8px;border-radius:999px}
@@ -174,6 +183,21 @@ export function landingPage(prefix, version, hasCounter = false) {
       <p class="hint" id="hint" role="status" aria-live="polite"></p>
     </form>
 
+    <details id="settings">
+      <summary data-i18n="settings">访问设置 · GitHub 令牌</summary>
+      <p class="fine" data-i18n="privacy"></p>
+      <p class="fine"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" data-i18n="create"></a></p>
+      <form id="tokenForm" autocomplete="off">
+        <label for="pat" data-i18n="pat">一次性使用细粒度令牌</label>
+        <div class="field">
+          <input id="pat" type="password" autocomplete="off" spellcheck="false" maxlength="266" required placeholder="github_pat_…">
+          <button type="submit" class="primary" data-i18n="browse">查看主页概览</button>
+        </div>
+      </form>
+      <p class="hint" id="apiStatus" role="status"></p>
+    </details>
+    <section id="overview" class="result" hidden aria-live="polite"></section>
+
     <section id="result" class="result" hidden aria-live="polite">
       <div class="result-head"><span data-i18n="result.ready">加速链接已生成</span><span class="tag" id="mode"></span></div>
       <div class="result-row"><code id="out"></code></div>
@@ -237,6 +261,14 @@ export function landingPage(prefix, version, hasCounter = false) {
   var PROFILE_RESERVED = 'about account admin api apps authentication blog business careers changelog chat codespaces collections community compare contact copilot customer-stories dashboard dashboard-feed developer developers docs download downloads education enterprise events explore features feedback gist gists home hovercards integrations issues join login logout marketplace mobile new notifications oauth open-source organizations orgs packages pages partners password_reset pricing privacy products profile pulls readme releases resources search security sessions settings signin signout signup site solutions sponsors stars status support team teams terms topics training trending trust-center users watching webhooks welcome why-github workspace'.split(' ');
   var I18N = {
     zh: {
+      settings:'访问设置 · GitHub 令牌',create:'申请令牌（仅选公开仓库，保留默认只读权限）',
+      privacy:'网页限流时，可用个人 API 配额查看上方仓库或作者主页的概览。本站会将令牌转发给 GitHub，用后清空。请仅在可信或自建站点使用。下载无需令牌。',
+      pat:'细粒度个人访问令牌（仅本次）',browse:'查看主页概览',loading:'正在读取 GitHub API…',
+      secure:'请在 HTTPS 站点使用令牌。',rootOnly:'请在上方输入 GitHub 仓库或作者主页地址。',
+      api401:'请检查细粒度令牌的格式和有效期。',api403:'访问被拒绝，请检查权限、站点白名单或稍后重试。',
+      api404:'未找到公开仓库或作者。',api429:'个人 API 请求也已限流，请稍后再试。',apiError:'暂时无法读取 GitHub API，请稍后重试。',
+      apiDone:'已清空令牌。下方链接使用普通代理，仍可能遇到网页限流。',files:'根目录',recent:'最近更新的公开仓库',
+      followers:'关注者',repos:'公开仓库',empty:'暂无内容',zip:'下载 ZIP',
       'status.checking':'检测中','status.ok':'服务正常','status.fail':'状态未知',
       'eyebrow':'Cloudflare Workers · 开源','title':'GitHub 仓库与文件加速',
       'lede':'浏览公开仓库与作者主页、下载 Release 附件与源码，支持 raw 文件和 git clone。',
@@ -256,6 +288,14 @@ export function landingPage(prefix, version, hasCounter = false) {
       'copied':'已复制','copy.failed':'复制失败，请手动选择。','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     },
     en: {
+      settings:'Access settings · GitHub token',create:'Create a token (public repositories only, default read access)',
+      privacy:'When web pages are rate-limited, use your API quota for an overview of the repository or profile above. This site forwards your token to GitHub and clears it after use. Only use a trusted or self-hosted site. Downloads need no token.',
+      pat:'Fine-grained personal access token (one use)',browse:'View overview',loading:'Loading from GitHub API…',
+      secure:'Tokens require HTTPS.',rootOnly:'Enter a GitHub repository or profile URL above.',
+      api401:'Check your fine-grained token and its expiration.',api403:'Access denied. Check permissions and the site allowlist, or try again later.',
+      api404:'Public repository or profile not found.',api429:'API rate limit reached. Please try again later.',apiError:'GitHub API unavailable. Try again later.',
+      apiDone:'Token cleared. Links below use the regular proxy and may still be rate-limited.',files:'Root directory',recent:'Recently updated public repositories',
+      followers:'followers',repos:'public repositories',empty:'No entries',zip:'Download ZIP',
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
       'eyebrow':'Cloudflare Workers · open source','title':'GitHub repository & file proxy',
       'lede':'Browse public repositories and profiles, download releases and source archives, or use raw files and git clone.',
@@ -344,6 +384,8 @@ export function landingPage(prefix, version, hasCounter = false) {
   }
 
   function showResult(link) {
+    panel.hidden = true;
+    apiStatus.textContent = '';
     document.getElementById('result').hidden = false;
     document.getElementById('out').textContent = link;
     document.getElementById('open').href = link;
@@ -406,6 +448,106 @@ export function landingPage(prefix, version, hasCounter = false) {
     applyLang();
     var hint = document.getElementById('hint');
     if (hint.getAttribute('data-kind') === 'error') hint.textContent = '';
+  });
+
+  var settings = document.getElementById('settings');
+  var tokenInput = document.getElementById('pat');
+  var address = document.getElementById('url');
+  var panel = document.getElementById('overview');
+  var apiStatus = document.getElementById('apiStatus');
+  address.addEventListener('input', function () {
+    panel.hidden = true;
+    apiStatus.textContent = '';
+    document.getElementById('result').hidden = true;
+  });
+  var requested = new URLSearchParams(location.hash.slice(1)).get('overview');
+  if (requested && /^\\/[\\w.-]+(?:\\/[\\w.-]+)?$/.test(requested)) {
+    address.value = 'https://github.com' + requested;
+    settings.open = true;
+  }
+  window.addEventListener('pagehide', function () { tokenInput.value = ''; });
+  settings.addEventListener('toggle', function () {
+    if (!settings.open) tokenInput.value = '';
+  });
+
+  function renderOverview(path, data) {
+    var root = ORIGIN + PREFIX + 'https://github.com' + path;
+    var profile = path.split('/').length === 2;
+    function add(parent, tag, text, href) {
+      var el = document.createElement(tag);
+      el.textContent = text;
+      if (href) el.href = href;
+      parent.appendChild(el);
+      return el;
+    }
+    panel.replaceChildren();
+    add(panel, 'h2', path.slice(1) + (data.name ? ' · ' + data.name : ''));
+    if (data.description) add(panel, 'p', data.description);
+    var stats = profile ? [data.repos + ' ' + t('repos'), data.followers + ' ' + t('followers')]
+      : [data.branch, data.language, data.stars + ' stars', data.forks + ' forks'];
+    add(panel, 'p', stats.filter(Boolean).join(' · '));
+    if (!profile) {
+      var nav = add(panel, 'nav', '');
+      add(nav, 'a', t('zip'), root + '/archive/HEAD.zip');
+      add(nav, 'a', 'Releases', root + '/releases');
+      add(nav, 'a', 'Issues', root + '/issues');
+    }
+    add(panel, 'strong', t(profile ? 'recent' : 'files'));
+    var list = add(panel, 'ul', '');
+    data.items.forEach(function (item) {
+      var name = encodeURIComponent(item.name);
+      var suffix = profile ? '/' + name : (item.dir ? '/tree/' : '/raw/') + 'HEAD/' + name;
+      add(add(list, 'li', ''), 'a', item.name + (item.dir ? '/' : ''), root + suffix);
+    });
+    if (!data.items.length) add(list, 'li', t('empty'));
+    panel.hidden = false;
+  }
+
+  document.getElementById('tokenForm').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    panel.hidden = true;
+    apiStatus.dataset.kind = 'error';
+    if (location.protocol !== 'https:') {
+      tokenInput.value = '';
+      apiStatus.textContent = t('secure');
+      return;
+    }
+    var path;
+    try {
+      var target = new URL(normalize(address.value).slice((ORIGIN + PREFIX).length));
+      path = target.pathname.replace(/\\/$/, '');
+      if (!/^(www\\.)?github\\.com$/.test(target.hostname) ||
+          !/^\\/[\\w.-]+(?:\\/[\\w.-]+)?$/.test(path) || /\\.git$/i.test(path)) throw Error();
+    } catch (_) {
+      apiStatus.textContent = t('rootOnly');
+      address.focus();
+      return;
+    }
+    var button = this.querySelector('button');
+    button.disabled = true;
+    document.getElementById('result').hidden = true;
+    apiStatus.dataset.kind = '';
+    apiStatus.textContent = t('loading');
+    try {
+      var submitted = address.value;
+      var pending = fetch(PREFIX + 'overview', {
+        method:'POST', mode:'same-origin', credentials:'omit', cache:'no-store', redirect:'error',
+        headers:{ Authorization:'Bearer ' + tokenInput.value.trim(), 'X-GitHub-Path':path }
+      });
+      tokenInput.value = '';
+      var response = await pending;
+      if (!response.ok) throw response.status;
+      var data = await response.json();
+      if (submitted !== address.value) return;
+      renderOverview(path, data);
+      apiStatus.textContent = t('apiDone');
+    } catch (status) {
+      apiStatus.dataset.kind = 'error';
+      apiStatus.textContent = t([401,403,404,429].includes(status) ? 'api' + status : 'apiError');
+    } finally {
+      tokenInput.value = '';
+      button.disabled = false;
+    }
   });
 
   document.getElementById('cloneCmd').textContent =
