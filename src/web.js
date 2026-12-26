@@ -103,6 +103,19 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
     headers: { accept: 'text/html', 'user-agent': 'gh-proxy-next' },
   });
   const location = upstream.headers.get('location');
+  const path = new URL(href).pathname;
+  const overviewPath = path.replace(/\/$/, '').split('/').slice(0, 3).join('/');
+  const settings = escapeHtml(config.prefix + '#overview=' + encodeURIComponent(overviewPath));
+  if ([403, 429].includes(upstream.status) && request.method === 'GET') {
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+      <title>GitHub · ${upstream.status}</title>
+      <main style="font:16px/1.7 system-ui;max-width:38em;margin:12vh auto;padding:16px">
+      <h1>GitHub 暂时限制了访问</h1><p>HTTP ${upstream.status} · 可能是访问频率或权限限制。请稍后重试，文件下载仍可单独使用。</p>
+      <a href="${settings}">使用个人令牌查看公开主页概览 / Open API overview</a></main>`, {
+      status: upstream.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'" },
+    });
+  }
   if (location && upstream.status >= 300 && upstream.status < 400) {
     const next = webLink(location, href, config);
     if (!next?.startsWith(config.prefix + 'https://github.com/')) {
@@ -122,7 +135,6 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
   const response = new Response(upstream.body, { status: upstream.status, headers });
   if (request.method === 'HEAD') return response;
 
-  const path = new URL(href).pathname;
   const profile = profilePath(path);
   const repo = profile ? '' : path.split('/').slice(1, 3).join('/');
   const root = escapeHtml(config.prefix + 'https://github.com/' + (profile || repo));
@@ -134,11 +146,11 @@ export async function repositoryPage(request, href, config, fetcher = fetch) {
     <a href="${escapeHtml(config.prefix)}">gh-proxy / 只读</a><strong><a href="${root}">${escapeHtml(profile)}</a></strong>
     <a href="${root}?tab=repositories">Repositories</a><a href="${root}?tab=stars">Stars</a>
     <a href="${root}?tab=followers">Followers</a><a href="${root}?tab=following">Following</a>
-    <a style="margin-left:auto" href="${escapeHtml(href)}">GitHub ↗</a></nav>`
+    <a href="${settings}">令牌概览</a><a style="margin-left:auto" href="${escapeHtml(href)}">GitHub ↗</a></nav>`
     : `<nav style="${navStyle}">
     <a href="${escapeHtml(config.prefix)}">gh-proxy / 只读</a><strong><a href="${root}">${repo}</a></strong>
     <a href="${root}/releases">Releases</a><a href="${root}/issues">Issues</a>
-    <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a style="margin-left:auto" href="${escapeHtml(href)}">GitHub ↗</a></nav>`;
+    <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a href="${settings}">令牌概览</a><a style="margin-left:auto" href="${escapeHtml(href)}">GitHub ↗</a></nav>`;
 
   function rewrite(element, attr, resource) {
     const link = webLink(element.getAttribute(attr), href, config, resource);

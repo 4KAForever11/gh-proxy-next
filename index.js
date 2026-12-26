@@ -52,40 +52,6 @@ function readConfig(env = {}) {
 }
 __name(readConfig, "readConfig");
 
-// src/visitors.js
-var VisitorCounter = class {
-  static {
-    __name(this, "VisitorCounter");
-  }
-  constructor(state) {
-    this.sql = state.storage.sql;
-    this.sql.exec("CREATE TABLE IF NOT EXISTS visitors (n INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL)");
-  }
-  async fetch(request) {
-    const id = request.headers.get("X-Visitor-Id");
-    this.sql.exec("INSERT OR IGNORE INTO visitors (id) VALUES (?)", id);
-    const { count } = this.sql.exec("SELECT MAX(n) AS count FROM visitors").one();
-    return Response.json({ count }, { headers: { "cache-control": "no-store" } });
-  }
-};
-async function recordVisit(request, namespace) {
-  if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
-  const url = new URL(request.url);
-  if (request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
-  const id = request.headers.get("X-Visitor-Id");
-  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
-    return new Response(null, { status: 400 });
-  }
-  if (!namespace) return new Response(null, { status: 204 });
-  try {
-    const counter = namespace.getByName(url.host + url.pathname);
-    return await counter.fetch("https://counter.internal/", { headers: { "X-Visitor-Id": id } });
-  } catch {
-    return new Response(null, { status: 503 });
-  }
-}
-__name(recordVisit, "recordVisit");
-
 // src/router.js
 var ALLOWED_HOSTS = Object.freeze([
   "github.com",
@@ -366,6 +332,102 @@ function extractRawTarget(requestUrl, prefix) {
 }
 __name(extractRawTarget, "extractRawTarget");
 
+// src/overview.js
+var headers = {
+  "cache-control": "private, no-store",
+  "x-content-type-options": "nosniff",
+  "cross-origin-resource-policy": "same-origin"
+};
+function reply(status, data = {}) {
+  return Response.json(data, { status, headers });
+}
+__name(reply, "reply");
+async function overview(request, config, fetcher = fetch) {
+  const url = new URL(request.url);
+  if (request.method !== "POST") return reply(405);
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply(403);
+  const auth = request.headers.get("authorization");
+  if (!/^Bearer github_pat_[A-Za-z0-9_]{20,255}$/.test(auth || "")) return reply(401);
+  const path = request.headers.get("x-github-path") || "";
+  if (!/^\/[\w.-]{1,39}(?:\/[\w.-]{1,100})?$/.test(path)) return reply(400);
+  const target = "https://github.com" + path;
+  const parsed = parseTarget(target, config);
+  if (!parsed.ok || !["profile", "page"].includes(parsed.target.mode) || new URL(target).pathname !== path) return reply(403);
+  const profile = parsed.target.mode === "profile";
+  const route = (profile ? "/users" : "/repos") + path;
+  async function get(suffix = "") {
+    const response = await fetcher("https://api.github.com" + route + suffix, {
+      redirect: "manual",
+      cache: "no-store",
+      signal: AbortSignal.timeout(1e4),
+      headers: { authorization: auth, accept: "application/vnd.github+json", "user-agent": "gh-proxy-next" }
+    });
+    if (response.status !== 200) {
+      const limited = response.status === 429 || response.status === 403 && (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after"));
+      if (limited) throw 429;
+      throw [401, 403, 404].includes(response.status) ? response.status : 502;
+    }
+    return response.json();
+  }
+  __name(get, "get");
+  try {
+    const info = await get();
+    if (!profile && info.private !== false) return reply(404);
+    const result = profile ? { name: info.name, description: info.bio, repos: info.public_repos, followers: info.followers } : {
+      description: info.description,
+      stars: info.stargazers_count,
+      forks: info.forks_count,
+      branch: info.default_branch,
+      language: info.language
+    };
+    try {
+      const items = await get(profile ? "/repos?sort=updated&per_page=100" : "/contents");
+      result.items = profile ? items.filter((item) => item.private === false && /^[\w.-]+$/.test(item.name) && parseTarget(target + "/" + item.name, config).ok).map((item) => ({ name: item.name })) : items.map((item) => ({ name: item.name, dir: item.type === "dir" }));
+    } catch (status) {
+      if (status !== 404 || profile) throw status;
+      result.items = [];
+    }
+    return reply(200, result);
+  } catch (status) {
+    return reply([401, 403, 404, 429].includes(status) ? status : 502);
+  }
+}
+__name(overview, "overview");
+
+// src/visitors.js
+var VisitorCounter = class {
+  static {
+    __name(this, "VisitorCounter");
+  }
+  constructor(state) {
+    this.sql = state.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS visitors (n INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL)");
+  }
+  async fetch(request) {
+    const id = request.headers.get("X-Visitor-Id");
+    this.sql.exec("INSERT OR IGNORE INTO visitors (id) VALUES (?)", id);
+    const { count } = this.sql.exec("SELECT MAX(n) AS count FROM visitors").one();
+    return Response.json({ count }, { headers: { "cache-control": "no-store" } });
+  }
+};
+async function recordVisit(request, namespace) {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+  const url = new URL(request.url);
+  if (request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
+  const id = request.headers.get("X-Visitor-Id");
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
+    return new Response(null, { status: 400 });
+  }
+  if (!namespace) return new Response(null, { status: 204 });
+  try {
+    const counter = namespace.getByName(url.host + url.pathname);
+    return await counter.fetch("https://counter.internal/", { headers: { "X-Visitor-Id": id } });
+  } catch {
+    return new Response(null, { status: 503 });
+  }
+}
+__name(recordVisit, "recordVisit");
+
 // src/pages.js
 function escapeHtml(value) {
   return String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -431,6 +493,15 @@ h1{font-size:clamp(34px,7vw,54px);line-height:1.05;letter-spacing:-.035em;margin
 .primary:active{transform:translateY(1px)}
 .hint{min-height:1.5em;margin:10px 2px 0;font-size:13px;color:var(--muted)}
 .hint[data-kind=error]{color:var(--danger)}
+#settings{font-size:14px}
+#settings summary{cursor:pointer;color:var(--accent);width:fit-content;font-weight:600}
+#settings label{display:block;margin:14px 0 6px}
+#settings .fine{font-size:13px}
+#overview{overflow-wrap:anywhere;font-size:14px}
+#overview h2{font-size:18px;color:var(--ink);letter-spacing:0;text-transform:none}
+#overview nav{display:flex;gap:14px;flex-wrap:wrap;margin:10px 0}
+#overview ul{list-style:none;max-height:420px;overflow:auto;padding:0;margin:12px 0 0}
+#overview li{padding:7px 0;border-top:1px solid var(--line)}
 .result{margin-top:22px;border:1px solid var(--line);background:var(--card);border-radius:14px;padding:16px 16px 14px}
 .result-head{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted);margin-bottom:10px}
 .tag{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--accent);background:var(--accent-soft);padding:3px 8px;border-radius:999px}
@@ -511,6 +582,21 @@ function landingPage(prefix, version, hasCounter = false) {
       <p class="hint" id="hint" role="status" aria-live="polite"></p>
     </form>
 
+    <details id="settings">
+      <summary data-i18n="settings">\u8BBF\u95EE\u8BBE\u7F6E \xB7 GitHub \u4EE4\u724C</summary>
+      <p class="fine" data-i18n="privacy"></p>
+      <p class="fine"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer" data-i18n="create"></a></p>
+      <form id="tokenForm" autocomplete="off">
+        <label for="pat" data-i18n="pat">\u4E00\u6B21\u6027\u4F7F\u7528\u7EC6\u7C92\u5EA6\u4EE4\u724C</label>
+        <div class="field">
+          <input id="pat" type="password" autocomplete="off" spellcheck="false" maxlength="266" required placeholder="github_pat_\u2026">
+          <button type="submit" class="primary" data-i18n="browse">\u67E5\u770B\u4E3B\u9875\u6982\u89C8</button>
+        </div>
+      </form>
+      <p class="hint" id="apiStatus" role="status"></p>
+    </details>
+    <section id="overview" class="result" hidden aria-live="polite"></section>
+
     <section id="result" class="result" hidden aria-live="polite">
       <div class="result-head"><span data-i18n="result.ready">\u52A0\u901F\u94FE\u63A5\u5DF2\u751F\u6210</span><span class="tag" id="mode"></span></div>
       <div class="result-row"><code id="out"></code></div>
@@ -574,6 +660,14 @@ function landingPage(prefix, version, hasCounter = false) {
   var PROFILE_RESERVED = 'about account admin api apps authentication blog business careers changelog chat codespaces collections community compare contact copilot customer-stories dashboard dashboard-feed developer developers docs download downloads education enterprise events explore features feedback gist gists home hovercards integrations issues join login logout marketplace mobile new notifications oauth open-source organizations orgs packages pages partners password_reset pricing privacy products profile pulls readme releases resources search security sessions settings signin signout signup site solutions sponsors stars status support team teams terms topics training trending trust-center users watching webhooks welcome why-github workspace'.split(' ');
   var I18N = {
     zh: {
+      settings:'\u8BBF\u95EE\u8BBE\u7F6E \xB7 GitHub \u4EE4\u724C',create:'\u7533\u8BF7\u4EE4\u724C\uFF08\u4EC5\u9009\u516C\u5F00\u4ED3\u5E93\uFF0C\u4FDD\u7559\u9ED8\u8BA4\u53EA\u8BFB\u6743\u9650\uFF09',
+      privacy:'\u7F51\u9875\u9650\u6D41\u65F6\uFF0C\u53EF\u7528\u4E2A\u4EBA API \u914D\u989D\u67E5\u770B\u4E0A\u65B9\u4ED3\u5E93\u6216\u4F5C\u8005\u4E3B\u9875\u7684\u6982\u89C8\u3002\u672C\u7AD9\u4F1A\u5C06\u4EE4\u724C\u8F6C\u53D1\u7ED9 GitHub\uFF0C\u7528\u540E\u6E05\u7A7A\u3002\u8BF7\u4EC5\u5728\u53EF\u4FE1\u6216\u81EA\u5EFA\u7AD9\u70B9\u4F7F\u7528\u3002\u4E0B\u8F7D\u65E0\u9700\u4EE4\u724C\u3002',
+      pat:'\u7EC6\u7C92\u5EA6\u4E2A\u4EBA\u8BBF\u95EE\u4EE4\u724C\uFF08\u4EC5\u672C\u6B21\uFF09',browse:'\u67E5\u770B\u4E3B\u9875\u6982\u89C8',loading:'\u6B63\u5728\u8BFB\u53D6 GitHub API\u2026',
+      secure:'\u8BF7\u5728 HTTPS \u7AD9\u70B9\u4F7F\u7528\u4EE4\u724C\u3002',rootOnly:'\u8BF7\u5728\u4E0A\u65B9\u8F93\u5165 GitHub \u4ED3\u5E93\u6216\u4F5C\u8005\u4E3B\u9875\u5730\u5740\u3002',
+      api401:'\u8BF7\u68C0\u67E5\u7EC6\u7C92\u5EA6\u4EE4\u724C\u7684\u683C\u5F0F\u548C\u6709\u6548\u671F\u3002',api403:'\u8BBF\u95EE\u88AB\u62D2\u7EDD\uFF0C\u8BF7\u68C0\u67E5\u6743\u9650\u3001\u7AD9\u70B9\u767D\u540D\u5355\u6216\u7A0D\u540E\u91CD\u8BD5\u3002',
+      api404:'\u672A\u627E\u5230\u516C\u5F00\u4ED3\u5E93\u6216\u4F5C\u8005\u3002',api429:'\u4E2A\u4EBA API \u8BF7\u6C42\u4E5F\u5DF2\u9650\u6D41\uFF0C\u8BF7\u7A0D\u540E\u518D\u8BD5\u3002',apiError:'\u6682\u65F6\u65E0\u6CD5\u8BFB\u53D6 GitHub API\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5\u3002',
+      apiDone:'\u5DF2\u6E05\u7A7A\u4EE4\u724C\u3002\u4E0B\u65B9\u94FE\u63A5\u4F7F\u7528\u666E\u901A\u4EE3\u7406\uFF0C\u4ECD\u53EF\u80FD\u9047\u5230\u7F51\u9875\u9650\u6D41\u3002',files:'\u6839\u76EE\u5F55',recent:'\u6700\u8FD1\u66F4\u65B0\u7684\u516C\u5F00\u4ED3\u5E93',
+      followers:'\u5173\u6CE8\u8005',repos:'\u516C\u5F00\u4ED3\u5E93',empty:'\u6682\u65E0\u5185\u5BB9',zip:'\u4E0B\u8F7D ZIP',
       'status.checking':'\u68C0\u6D4B\u4E2D','status.ok':'\u670D\u52A1\u6B63\u5E38','status.fail':'\u72B6\u6001\u672A\u77E5',
       'eyebrow':'Cloudflare Workers \xB7 \u5F00\u6E90','title':'GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F',
       'lede':'\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u4E0E\u4F5C\u8005\u4E3B\u9875\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002',
@@ -593,6 +687,14 @@ function landingPage(prefix, version, hasCounter = false) {
       'copied':'\u5DF2\u590D\u5236','copy.failed':'\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u3002','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
     },
     en: {
+      settings:'Access settings \xB7 GitHub token',create:'Create a token (public repositories only, default read access)',
+      privacy:'When web pages are rate-limited, use your API quota for an overview of the repository or profile above. This site forwards your token to GitHub and clears it after use. Only use a trusted or self-hosted site. Downloads need no token.',
+      pat:'Fine-grained personal access token (one use)',browse:'View overview',loading:'Loading from GitHub API\u2026',
+      secure:'Tokens require HTTPS.',rootOnly:'Enter a GitHub repository or profile URL above.',
+      api401:'Check your fine-grained token and its expiration.',api403:'Access denied. Check permissions and the site allowlist, or try again later.',
+      api404:'Public repository or profile not found.',api429:'API rate limit reached. Please try again later.',apiError:'GitHub API unavailable. Try again later.',
+      apiDone:'Token cleared. Links below use the regular proxy and may still be rate-limited.',files:'Root directory',recent:'Recently updated public repositories',
+      followers:'followers',repos:'public repositories',empty:'No entries',zip:'Download ZIP',
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
       'eyebrow':'Cloudflare Workers \xB7 open source','title':'GitHub repository & file proxy',
       'lede':'Browse public repositories and profiles, download releases and source archives, or use raw files and git clone.',
@@ -681,6 +783,8 @@ function landingPage(prefix, version, hasCounter = false) {
   }
 
   function showResult(link) {
+    panel.hidden = true;
+    apiStatus.textContent = '';
     document.getElementById('result').hidden = false;
     document.getElementById('out').textContent = link;
     document.getElementById('open').href = link;
@@ -743,6 +847,106 @@ function landingPage(prefix, version, hasCounter = false) {
     applyLang();
     var hint = document.getElementById('hint');
     if (hint.getAttribute('data-kind') === 'error') hint.textContent = '';
+  });
+
+  var settings = document.getElementById('settings');
+  var tokenInput = document.getElementById('pat');
+  var address = document.getElementById('url');
+  var panel = document.getElementById('overview');
+  var apiStatus = document.getElementById('apiStatus');
+  address.addEventListener('input', function () {
+    panel.hidden = true;
+    apiStatus.textContent = '';
+    document.getElementById('result').hidden = true;
+  });
+  var requested = new URLSearchParams(location.hash.slice(1)).get('overview');
+  if (requested && /^\\/[\\w.-]+(?:\\/[\\w.-]+)?$/.test(requested)) {
+    address.value = 'https://github.com' + requested;
+    settings.open = true;
+  }
+  window.addEventListener('pagehide', function () { tokenInput.value = ''; });
+  settings.addEventListener('toggle', function () {
+    if (!settings.open) tokenInput.value = '';
+  });
+
+  function renderOverview(path, data) {
+    var root = ORIGIN + PREFIX + 'https://github.com' + path;
+    var profile = path.split('/').length === 2;
+    function add(parent, tag, text, href) {
+      var el = document.createElement(tag);
+      el.textContent = text;
+      if (href) el.href = href;
+      parent.appendChild(el);
+      return el;
+    }
+    panel.replaceChildren();
+    add(panel, 'h2', path.slice(1) + (data.name ? ' \xB7 ' + data.name : ''));
+    if (data.description) add(panel, 'p', data.description);
+    var stats = profile ? [data.repos + ' ' + t('repos'), data.followers + ' ' + t('followers')]
+      : [data.branch, data.language, data.stars + ' stars', data.forks + ' forks'];
+    add(panel, 'p', stats.filter(Boolean).join(' \xB7 '));
+    if (!profile) {
+      var nav = add(panel, 'nav', '');
+      add(nav, 'a', t('zip'), root + '/archive/HEAD.zip');
+      add(nav, 'a', 'Releases', root + '/releases');
+      add(nav, 'a', 'Issues', root + '/issues');
+    }
+    add(panel, 'strong', t(profile ? 'recent' : 'files'));
+    var list = add(panel, 'ul', '');
+    data.items.forEach(function (item) {
+      var name = encodeURIComponent(item.name);
+      var suffix = profile ? '/' + name : (item.dir ? '/tree/' : '/raw/') + 'HEAD/' + name;
+      add(add(list, 'li', ''), 'a', item.name + (item.dir ? '/' : ''), root + suffix);
+    });
+    if (!data.items.length) add(list, 'li', t('empty'));
+    panel.hidden = false;
+  }
+
+  document.getElementById('tokenForm').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    panel.hidden = true;
+    apiStatus.dataset.kind = 'error';
+    if (location.protocol !== 'https:') {
+      tokenInput.value = '';
+      apiStatus.textContent = t('secure');
+      return;
+    }
+    var path;
+    try {
+      var target = new URL(normalize(address.value).slice((ORIGIN + PREFIX).length));
+      path = target.pathname.replace(/\\/$/, '');
+      if (!/^(www\\.)?github\\.com$/.test(target.hostname) ||
+          !/^\\/[\\w.-]+(?:\\/[\\w.-]+)?$/.test(path) || /\\.git$/i.test(path)) throw Error();
+    } catch (_) {
+      apiStatus.textContent = t('rootOnly');
+      address.focus();
+      return;
+    }
+    var button = this.querySelector('button');
+    button.disabled = true;
+    document.getElementById('result').hidden = true;
+    apiStatus.dataset.kind = '';
+    apiStatus.textContent = t('loading');
+    try {
+      var submitted = address.value;
+      var pending = fetch(PREFIX + 'overview', {
+        method:'POST', mode:'same-origin', credentials:'omit', cache:'no-store', redirect:'error',
+        headers:{ Authorization:'Bearer ' + tokenInput.value.trim(), 'X-GitHub-Path':path }
+      });
+      tokenInput.value = '';
+      var response = await pending;
+      if (!response.ok) throw response.status;
+      var data = await response.json();
+      if (submitted !== address.value) return;
+      renderOverview(path, data);
+      apiStatus.textContent = t('apiDone');
+    } catch (status) {
+      apiStatus.dataset.kind = 'error';
+      apiStatus.textContent = t([401,403,404,429].includes(status) ? 'api' + status : 'apiError');
+    } finally {
+      tokenInput.value = '';
+      button.disabled = false;
+    }
   });
 
   document.getElementById('cloneCmd').textContent =
@@ -1189,6 +1393,23 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
     headers: { accept: "text/html", "user-agent": "gh-proxy-next" }
   });
   const location = upstream.headers.get("location");
+  const path = new URL(href).pathname;
+  const overviewPath = path.replace(/\/$/, "").split("/").slice(0, 3).join("/");
+  const settings = escapeHtml(config.prefix + "#overview=" + encodeURIComponent(overviewPath));
+  if ([403, 429].includes(upstream.status) && request.method === "GET") {
+    return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+      <title>GitHub \xB7 ${upstream.status}</title>
+      <main style="font:16px/1.7 system-ui;max-width:38em;margin:12vh auto;padding:16px">
+      <h1>GitHub \u6682\u65F6\u9650\u5236\u4E86\u8BBF\u95EE</h1><p>HTTP ${upstream.status} \xB7 \u53EF\u80FD\u662F\u8BBF\u95EE\u9891\u7387\u6216\u6743\u9650\u9650\u5236\u3002\u8BF7\u7A0D\u540E\u91CD\u8BD5\uFF0C\u6587\u4EF6\u4E0B\u8F7D\u4ECD\u53EF\u5355\u72EC\u4F7F\u7528\u3002</p>
+      <a href="${settings}">\u4F7F\u7528\u4E2A\u4EBA\u4EE4\u724C\u67E5\u770B\u516C\u5F00\u4E3B\u9875\u6982\u89C8 / Open API overview</a></main>`, {
+      status: upstream.status,
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "no-store",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+      }
+    });
+  }
   if (location && upstream.status >= 300 && upstream.status < 400) {
     const next = webLink(location, href, config);
     if (!next?.startsWith(config.prefix + "https://github.com/")) {
@@ -1199,7 +1420,7 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
   if (!/^text\/html\b/i.test(upstream.headers.get("content-type") || "")) {
     return new Response(null, { status: upstream.ok ? 502 : upstream.status });
   }
-  const headers = {
+  const headers2 = {
     "content-type": "text/html; charset=utf-8",
     "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox allow-same-origin allow-downloads",
     "referrer-policy": "no-referrer",
@@ -1207,9 +1428,8 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
     "cache-control": "public, max-age=30",
     "x-robots-tag": "noindex, nofollow"
   };
-  const response = new Response(upstream.body, { status: upstream.status, headers });
+  const response = new Response(upstream.body, { status: upstream.status, headers: headers2 });
   if (request.method === "HEAD") return response;
-  const path = new URL(href).pathname;
   const profile = profilePath(path);
   const repo = profile ? "" : path.split("/").slice(1, 3).join("/");
   const root = escapeHtml(config.prefix + "https://github.com/" + (profile || repo));
@@ -1220,10 +1440,10 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
     <a href="${escapeHtml(config.prefix)}">gh-proxy / \u53EA\u8BFB</a><strong><a href="${root}">${escapeHtml(profile)}</a></strong>
     <a href="${root}?tab=repositories">Repositories</a><a href="${root}?tab=stars">Stars</a>
     <a href="${root}?tab=followers">Followers</a><a href="${root}?tab=following">Following</a>
-    <a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>` : `<nav style="${navStyle}">
+    <a href="${settings}">\u4EE4\u724C\u6982\u89C8</a><a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>` : `<nav style="${navStyle}">
     <a href="${escapeHtml(config.prefix)}">gh-proxy / \u53EA\u8BFB</a><strong><a href="${root}">${repo}</a></strong>
     <a href="${root}/releases">Releases</a><a href="${root}/issues">Issues</a>
-    <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>`;
+    <a href="${root}/archive/HEAD.zip">ZIP</a>${raw}<a href="${settings}">\u4EE4\u724C\u6982\u89C8</a><a style="margin-left:auto" href="${escapeHtml(href)}">GitHub \u2197</a></nav>`;
   function rewrite(element, attr, resource) {
     const link2 = webLink(element.getAttribute(attr), href, config, resource);
     if (link2) element.setAttribute(attr, link2);
@@ -1337,30 +1557,30 @@ var ProxyError = class extends Error {
 };
 function buildUpstreamHeaders(request, target) {
   const source = request.headers;
-  const headers = new Headers();
+  const headers2 = new Headers();
   for (const name of REQUEST_HEADER_ALLOWLIST) {
     const value = source.get(name);
-    if (value !== null) headers.set(name, value);
+    if (value !== null) headers2.set(name, value);
   }
   if (target.mode === "git") {
     const authorization = source.get("authorization");
-    if (authorization !== null) headers.set("authorization", authorization);
+    if (authorization !== null) headers2.set("authorization", authorization);
   }
-  headers.delete("accept-encoding");
-  return headers;
+  headers2.delete("accept-encoding");
+  return headers2;
 }
 __name(buildUpstreamHeaders, "buildUpstreamHeaders");
 function buildResponseHeaders(upstream, requestOrigin, prefix) {
-  const headers = new Headers(upstream.headers);
-  for (const name of STRIPPED_RESPONSE_HEADERS) headers.delete(name);
-  headers.set("access-control-allow-origin", "*");
-  headers.set("access-control-expose-headers", "*");
-  headers.set("x-gh-proxy", "next");
-  const location = headers.get("location");
+  const headers2 = new Headers(upstream.headers);
+  for (const name of STRIPPED_RESPONSE_HEADERS) headers2.delete(name);
+  headers2.set("access-control-allow-origin", "*");
+  headers2.set("access-control-expose-headers", "*");
+  headers2.set("x-gh-proxy", "next");
+  const location = headers2.get("location");
   if (location) {
-    headers.set("location", rewriteLocation(location, requestOrigin, prefix));
+    headers2.set("location", rewriteLocation(location, requestOrigin, prefix));
   }
-  return headers;
+  return headers2;
 }
 __name(buildResponseHeaders, "buildResponseHeaders");
 function rewriteLocation(location, requestOrigin, prefix) {
@@ -1406,7 +1626,7 @@ async function proxyTarget(request, target, config, deps = {}) {
       headers: { allow: "GET, HEAD, POST, OPTIONS", "content-type": "text/plain; charset=utf-8" }
     });
   }
-  const headers = buildUpstreamHeaders(request, target);
+  const headers2 = buildUpstreamHeaders(request, target);
   let body = method === "GET" || method === "HEAD" ? void 0 : request.body;
   let currentUrl = new URL(target.href);
   let currentMethod = method;
@@ -1417,7 +1637,7 @@ async function proxyTarget(request, target, config, deps = {}) {
     try {
       upstream = await fetchWithRetry(fetchImpl, currentUrl.href, {
         method: currentMethod,
-        headers,
+        headers: headers2,
         body,
         redirect: "manual",
         signal
@@ -1447,7 +1667,7 @@ async function proxyTarget(request, target, config, deps = {}) {
     if (upstream.status === 303 || (upstream.status === 301 || upstream.status === 302) && currentMethod === "POST") {
       currentMethod = "GET";
       body = void 0;
-      headers.delete("content-type");
+      headers2.delete("content-type");
     }
     currentUrl = nextUrl;
     if (upstream.body) {
@@ -1545,6 +1765,7 @@ async function handleRequest(request, env = {}, deps = {}) {
   const path = url.pathname;
   const prefix = config.prefix;
   if (path === `${prefix}visitors`) return recordVisit(request, env.VISITORS);
+  if (path === `${prefix}overview`) return overview(request, config, deps.fetch);
   if (method === "OPTIONS") return preflight();
   if (path === "/healthz" || path === `${prefix}healthz`) {
     if (method !== "GET" && method !== "HEAD") {
@@ -1588,7 +1809,9 @@ async function handleRequest(request, env = {}, deps = {}) {
         headOnly
       );
     }
-    return html(landingPage(prefix, config.version, Boolean(env.VISITORS)), 200, headOnly);
+    const home = html(landingPage(prefix, config.version, Boolean(env.VISITORS)), 200, headOnly);
+    home.headers.set("content-security-policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'none'; connect-src 'self' https://cdn.busuanzi.cc");
+    return home;
   }
   if (prefix !== "/" && !path.startsWith(prefix)) {
     return fail(

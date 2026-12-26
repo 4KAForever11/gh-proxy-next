@@ -16,6 +16,8 @@ https://gh-proxy.gdpicp.top/https://github.com/cli/cli/releases/download/v2.40.0
 
 公开实例，仅供试用与验证效果：不保证长期可用、不保证带宽，也随时可能限流。日常使用请照下面的方式部署一个自己的。
 
+> **仓库或作者主页打不开？** 近期公共站点使用人数较多，GitHub 可能限制共享出口的网页访问，显示 `Access has been restricted`。已有的 Release 附件、源码压缩包和 raw 下载链接通常仍可直接使用，无需令牌。也可以[使用个人令牌查看公开主页概览](#使用个人令牌查看公开主页概览)。
+
 把 GitHub 的下载链接前面拼上你的 Worker 域名即可：
 
 ```
@@ -76,6 +78,21 @@ https://gh-proxy.gdpicp.top/https://github.com/4KAForever11
 ```
 
 只读展示头像、简介、置顶仓库、成就和仓库列表，顶部的 Repositories / Stars / Followers / Following 标签页以及主页里的仓库链接都会留在代理内。同样不运行上游脚本，登录与修改操作请到 GitHub 官网完成。`/settings`、`/notifications` 等 GitHub 保留路径不会被当作作者主页。
+
+## 使用个人令牌查看公开主页概览
+
+在加速站首页输入仓库或作者的主页地址，例如 `https://github.com/4KAForever11/gh-proxy-next` 或 `https://github.com/4KAForever11`。展开 **访问设置 · GitHub 令牌**，粘贴细粒度令牌，点 **查看主页概览**。每次查看都要重新输入。普通的「生成链接」和「复制」不会携带令牌。
+
+概览通过 GitHub REST API 获取仓库简介、默认分支、统计和根目录，或作者简介及最近更新的最多 100 个公开仓库。后续目录和网页链接仍使用普通代理。个人令牌使用账户的 API 配额，通常每小时 5,000 次请求，仍受个人配额和次级限流约束。遇到限制请稍后再试。详见 [GitHub 的限流说明](https://docs.github.com/zh/rest/using-the-rest-api/rate-limits-for-the-rest-api)。
+
+### 申请细粒度令牌
+
+1. 登录 GitHub，打开[新建细粒度令牌](https://github.com/settings/personal-access-tokens/new)，也可从 **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token** 进入。
+2. 在 **Token name** 填写用途，在 **Expiration** 选择较短有效期，**Resource owner** 选自己的账号。
+3. **Repository access** 选 **Public repositories**，保留默认只读权限，无需私有仓库、写入或额外账户权限。
+4. 点击 **Generate token**，将以 `github_pat_` 开头的令牌填入上面的专用输入框。请勿放进网址、截图或问题报告。不再使用或怀疑泄露时，立即在[令牌管理页](https://github.com/settings/personal-access-tokens)删除。参见 [GitHub 官方教程](https://docs.github.com/zh/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)。
+
+**隐私提醒**　令牌通过 HTTPS 请求头交给当前站点的 Worker，再用于访问 `api.github.com`。本项目提交后清空输入框，不主动记录令牌，不写入浏览器存储或共享缓存。站点运营者仍可能读取令牌。只在可信站点使用，担心隐私时请先[自行部署](#快速部署)。网页令牌与自动部署使用的 Cloudflare 令牌相互独立。
 
 ## 快速部署
 
@@ -173,7 +190,7 @@ git clone https://你的域名/https://github.com/octocat/Hello-World.git
 git clone https://你的用户名@你的域名/https://github.com/owner/private-repo.git
 ```
 
-代理只会对 git 请求转发 `Authorization`；普通下载请求里的凭据一律丢弃。
+Git 使用独立的身份验证。普通下载请求里的凭据一律丢弃。
 
 ### 健康检查
 
@@ -201,6 +218,7 @@ src/
   app.js      路由：落地页 / healthz / 代理分发 / 错误页
   router.js   URL 解析与域名白名单
   web.js      只读仓库 / 作者主页及静态资源代理
+  overview.js 使用一次性提交的令牌请求公开主页数据
   repository-controls.js  只读导航、文档标签和目录
   repository-details.js   提交信息与仓库侧栏
   visitors.js 访客统计
@@ -232,7 +250,7 @@ test/
 - **只放行 GitHub 自有域名**（`github.com`、`codeload.github.com`、`raw.githubusercontent.com`、`gist*`、`release-assets.githubusercontent.com`、`objects.githubusercontent.com` 等），不是通用反向代理，不会变成 SSRF 跳板；
 - 重定向在服务端跟随，每一跳都会重新校验域名，跳到白名单外的地址直接中止；
 - 不回传 `set-cookie`、`content-security-policy`、`strict-transport-security` 等对代理源站无意义的响应头；
-- 不转发 `cookie`、`cf-*`、`x-forwarded-*`；`authorization` 只对 git 请求透传；
+- 不转发 `cookie`、`cf-*`、`x-forwarded-*`。只有 Git 请求和专用概览接口使用身份验证。概览接口只请求固定的 GitHub API 路径，不跟随重定向。
 - 请求体以流的形式转发，`git clone` 不会被整包读进内存。
 
 ## 和原版的差异

@@ -16,6 +16,8 @@ https://gh-proxy.gdpicp.top/https://github.com/cli/cli/releases/download/v2.40.0
 
 The public instance is for testing. Availability and bandwidth can vary, and requests may be rate-limited. For regular use, deploy your own Worker and replace `gh.example.com` in the examples with your domain.
 
+> **Repository or profile page unavailable?** Traffic on the shared instance has grown. GitHub may rate-limit web requests from its shared network and display `Access has been restricted`. Direct links to release assets, source archives and raw files usually still work without a token. You can also [use a personal token for a public overview](#use-a-personal-token-for-a-public-overview).
+
 ```text
 https://gh.example.com/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip
 ```
@@ -76,6 +78,21 @@ https://gh-proxy.gdpicp.top/https://github.com/4KAForever11
 ```
 
 Read-only pages show the avatar, bio, pinned repositories, achievements, and repository list. The Repositories, Stars, Followers, and Following tabs, along with repository links on the page, stay inside the proxy. Upstream scripts remain disabled; use GitHub directly to sign in or make changes. Reserved GitHub routes such as `/settings` and `/notifications` are not treated as profiles.
+
+## Use a personal token for a public overview
+
+Enter a repository or profile URL such as `https://github.com/4KAForever11/gh-proxy-next` or `https://github.com/4KAForever11` on the home page. Expand **Access settings · GitHub token**, paste a fine-grained token and select **View overview**. Enter the token again for each new lookup. Generated and copied links never include it.
+
+The GitHub REST API provides the repository description, default branch, statistics and root directory, or a profile and up to 100 recently updated public repositories. Directory and page links still use the regular proxy. Authenticated API requests count against your account quota, usually 5,000 requests per hour. Secondary limits also apply. Wait before retrying if limited. See [GitHub REST API rate limits](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api).
+
+### Create a fine-grained token
+
+1. Sign in to GitHub and [create a fine-grained token](https://github.com/settings/personal-access-tokens/new), or go to **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**.
+2. Choose a descriptive **Token name**, a short **Expiration**, and your own account as the **Resource owner**.
+3. Under **Repository access**, select **Public repositories**. Keep the default read-only access. Leave private repositories, write permissions and extra account permissions disabled.
+4. Select **Generate token** and paste the value starting with `github_pat_` into the dedicated field. Keep it out of URLs, screenshots and issue reports. [Delete the token](https://github.com/settings/personal-access-tokens) when no longer needed or if exposed. See [GitHub's token guide](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens).
+
+**Privacy**. The current site's Worker receives your token in an HTTPS request header and uses it to contact `api.github.com`. The application clears the field after submission and does not log the token or save it in browser storage or shared caches. The operator can still access the token. Use a trusted instance or [deploy your own](#quick-deployment) if privacy is a concern. The Cloudflare token for deployment is a separate credential.
 
 ## Quick deployment
 
@@ -175,7 +192,7 @@ For private repositories, use only a proxy you control or trust. Replace `USERNA
 git clone https://USERNAME@gh.example.com/https://github.com/owner/private-repo.git
 ```
 
-Only Git requests forward the `Authorization` header. The proxy drops credentials on ordinary downloads.
+Git uses separate authentication. The proxy drops credentials on ordinary downloads.
 
 ### Health check
 
@@ -203,6 +220,7 @@ src/
   app.js      Home page, health checks, routing, and errors
   router.js   URL parsing and host allowlist
   web.js      Read-only repository and profile pages and static assets
+  overview.js One-time authenticated requests for public overview data
   repository-controls.js  Navigation, document tabs, and outlines
   repository-details.js   Commit metadata and repository sidebar
   visitors.js Visitor counter
@@ -234,7 +252,7 @@ Add tests for proxy behavior changes, especially changes to target validation in
 - Upstream access is restricted to GitHub hosts, including `github.com`, `codeload.github.com`, `raw.githubusercontent.com`, GitHub Gist hosts, and GitHub release asset hosts.
 - The Worker validates each download redirect and stops if the next host is outside the allowlist.
 - It strips upstream response headers such as `Set-Cookie`, `Content-Security-Policy`, and `Strict-Transport-Security` that would otherwise affect the proxy origin.
-- It excludes incoming cookies, `cf-*`, and `x-forwarded-*` headers. Only Git requests forward `Authorization`.
+- It excludes incoming cookies, `cf-*`, and `x-forwarded-*` headers. Only Git and the dedicated overview endpoint use authentication. The overview endpoint calls fixed GitHub API paths and refuses redirects.
 - Streaming request and response bodies keeps large transfers out of memory.
 
 ## Comparison with the original
