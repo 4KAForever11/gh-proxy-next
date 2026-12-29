@@ -93,7 +93,7 @@ export function profilePath(path) {
 }
 
 /**
- * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'|'page'|'profile'} TargetMode
+ * @typedef {'asset'|'archive'|'codeload'|'raw'|'gist'|'git'|'signed'|'page'|'profile'|'pages'} TargetMode
  *
  * @typedef {Object} Target
  * @property {string} href         Absolute upstream URL.
@@ -176,6 +176,18 @@ export function parseTarget(rawPath, options = {}) {
     return { ok: false, reason: 'credentials', href: url.href };
   }
 
+  // Keep user-controlled Pages content out of the Git/download redirect allowlist.
+  const pages = /^([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\.github\.io$/.exec(url.hostname);
+  if (pages) {
+    const host = url.hostname;
+    if (url.port) return { ok: false, reason: 'host', host };
+    const owner = '/' + pages[1] + '/';
+    const project = owner + (url.pathname.split('/')[1] || host).toLowerCase() + '/';
+    if (options.whitelist?.length && !options.whitelist.some(entry =>
+      [owner, project].includes(entry.toLowerCase())
+    )) return { ok: false, reason: 'host', host };
+    return { ok: true, target: { href: url.href, original: url.href, host, mode: 'pages' } };
+  }
   const host = canonicalHost(url.hostname);
   if (!isAllowedHost(host)) {
     return { ok: false, reason: 'host', host, href: url.href };

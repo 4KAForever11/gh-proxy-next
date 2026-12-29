@@ -218,6 +218,17 @@ function parseTarget(rawPath, options = {}) {
   if (url.username || url.password) {
     return { ok: false, reason: "credentials", href: url.href };
   }
+  const pages = /^([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\.github\.io$/.exec(url.hostname);
+  if (pages) {
+    const host2 = url.hostname;
+    if (url.port) return { ok: false, reason: "host", host: host2 };
+    const owner = "/" + pages[1] + "/";
+    const project = owner + (url.pathname.split("/")[1] || host2).toLowerCase() + "/";
+    if (options.whitelist?.length && !options.whitelist.some(
+      (entry) => [owner, project].includes(entry.toLowerCase())
+    )) return { ok: false, reason: "host", host: host2 };
+    return { ok: true, target: { href: url.href, original: url.href, host: host2, mode: "pages" } };
+  }
   const host = canonicalHost(url.hostname);
   if (!isAllowedHost(host)) {
     return { ok: false, reason: "host", host, href: url.href };
@@ -569,7 +580,7 @@ function landingPage(prefix, version, hasCounter = false) {
   <main>
     <p class="eyebrow" data-i18n="eyebrow">Cloudflare Workers \xB7 \u5F00\u6E90</p>
     <h1 data-i18n="title">GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F</h1>
-    <p class="lede" data-i18n="lede">\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u4E0E\u4F5C\u8005\u4E3B\u9875\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002</p>
+    <p class="lede" data-i18n="lede">\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u3001\u4F5C\u8005\u4E3B\u9875\u548C GitHub Pages\uFF0C\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002</p>
 
     <form id="form" novalidate>
       <label class="sr-only" for="url">GitHub URL</label>
@@ -612,6 +623,7 @@ function landingPage(prefix, version, hasCounter = false) {
       <div class="chips" id="chips">
         <button class="chip" type="button" data-url="https://github.com/4KAForever11/gh-proxy-next" data-i18n="examples.repo">\u4ED3\u5E93\u4E3B\u9875</button>
         <button class="chip" type="button" data-url="https://github.com/4KAForever11" data-i18n="examples.profile">\u4F5C\u8005\u4E3B\u9875</button>
+        <button class="chip" type="button" data-url="https://4kaforever11.github.io/rust-dns-tool/">GitHub Pages</button>
         <button class="chip" type="button" data-url="https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip" data-i18n="examples.release">Release \u9644\u4EF6</button>
         <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" data-i18n="examples.archive">\u6E90\u7801\u5305</button>
         <button class="chip" type="button" data-url="https://raw.githubusercontent.com/octocat/Hello-World/master/README" data-i18n="examples.raw">raw \u6587\u4EF6</button>
@@ -670,7 +682,7 @@ function landingPage(prefix, version, hasCounter = false) {
       followers:'\u5173\u6CE8\u8005',repos:'\u516C\u5F00\u4ED3\u5E93',empty:'\u6682\u65E0\u5185\u5BB9',zip:'\u4E0B\u8F7D ZIP',
       'status.checking':'\u68C0\u6D4B\u4E2D','status.ok':'\u670D\u52A1\u6B63\u5E38','status.fail':'\u72B6\u6001\u672A\u77E5',
       'eyebrow':'Cloudflare Workers \xB7 \u5F00\u6E90','title':'GitHub \u4ED3\u5E93\u4E0E\u6587\u4EF6\u52A0\u901F',
-      'lede':'\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u4E0E\u4F5C\u8005\u4E3B\u9875\u3001\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002',
+      'lede':'\u6D4F\u89C8\u516C\u5F00\u4ED3\u5E93\u3001\u4F5C\u8005\u4E3B\u9875\u548C GitHub Pages\uFF0C\u4E0B\u8F7D Release \u9644\u4EF6\u4E0E\u6E90\u7801\uFF0C\u652F\u6301 raw \u6587\u4EF6\u548C git clone\u3002',
       'placeholder':'https://github.com/owner/repo',
       'action.generate':'\u751F\u6210\u94FE\u63A5','result.ready':'\u52A0\u901F\u94FE\u63A5\u5DF2\u751F\u6210','action.copy':'\u590D\u5236','action.open':'\u6253\u5F00',
       'result.tip':'\u4E5F\u53EF\u4EE5\u76F4\u63A5\u628A\u5B83\u4EA4\u7ED9 aria2\u3001curl \u6216\u6D4F\u89C8\u5668\u4E0B\u8F7D\u3002',
@@ -681,7 +693,7 @@ function landingPage(prefix, version, hasCounter = false) {
       'clone.title':'\u547D\u4EE4\u884C\u514B\u9686','clone.private':'\u79C1\u6709\u4ED3\u5E93\u628A token \u653E\u5728\u4EE3\u7406\u57DF\u540D\u524D\uFF1Ahttps://TOKEN@\u2026/https://github.com/owner/repo.git',
       'footer.based':'\u57FA\u4E8E','footer.visitors':'\u7D2F\u8BA1\u8BBF\u5BA2','footer.repo':'\u672C\u9879\u76EE\u6E90\u7801',
       'err.empty':'\u5148\u7C98\u8D34\u4E00\u4E2A GitHub \u94FE\u63A5\u3002','err.invalid':'\u8FD9\u4E0D\u662F\u4E00\u4E2A\u6709\u6548\u7684\u94FE\u63A5\u3002',
-      'err.host':'\u53EA\u652F\u6301 GitHub \u57DF\u540D\uFF1Agithub.com\u3001raw.githubusercontent.com\u3001codeload.github.com\u3001gist.githubusercontent.com\u3002',
+      'mode.pages':'PAGES','err.host':'\u8BF7\u8F93\u5165 GitHub \u6216 GitHub Pages\uFF08\u7528\u6237\u540D.github.io\uFF09\u94FE\u63A5\u3002',
       'err.page':'\u8BF7\u7C98\u8D34\u516C\u5F00\u4ED3\u5E93\u3001\u4F5C\u8005\u4E3B\u9875\u3001\u76EE\u5F55\u3001\u53D1\u5E03\u9875\u6216\u6587\u4EF6\u94FE\u63A5\u3002',
       'err.push':'\u4E0D\u652F\u6301 push\uFF0C\u53EA\u63D0\u4F9B\u53EA\u8BFB\u4EE3\u7406\u3002','err.generic':'\u751F\u6210\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u94FE\u63A5\u3002',
       'copied':'\u5DF2\u590D\u5236','copy.failed':'\u590D\u5236\u5931\u8D25\uFF0C\u8BF7\u624B\u52A8\u9009\u62E9\u3002','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
@@ -697,7 +709,7 @@ function landingPage(prefix, version, hasCounter = false) {
       followers:'followers',repos:'public repositories',empty:'No entries',zip:'Download ZIP',
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
       'eyebrow':'Cloudflare Workers \xB7 open source','title':'GitHub repository & file proxy',
-      'lede':'Browse public repositories and profiles, download releases and source archives, or use raw files and git clone.',
+      'lede':'Browse public repositories, profiles and GitHub Pages. Download releases, source archives and raw files, or use git clone.',
       'placeholder':'https://github.com/owner/repo',
       'action.generate':'Get link','result.ready':'Your accelerated link','action.copy':'Copy','action.open':'Open',
       'result.tip':'Paste it into aria2, curl or any browser.',
@@ -708,7 +720,7 @@ function landingPage(prefix, version, hasCounter = false) {
       'clone.title':'Clone from the command line','clone.private':'Private repositories: put the token before the proxy host: https://TOKEN@\u2026/https://github.com/owner/repo.git',
       'footer.based':'based on','footer.visitors':'Unique visitors','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
-      'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
+      'mode.pages':'PAGES','err.host':'Enter a GitHub or GitHub Pages (username.github.io) URL.',
       'err.page':'Enter a public repository, profile, directory, release or file URL.',
       'err.push':'Push is not supported; this proxy is read-only.','err.generic':'Could not build the link. Check the URL.',
       'copied':'Copied','copy.failed':'Copy failed \u2014 select it manually.','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
@@ -762,7 +774,8 @@ function landingPage(prefix, version, hasCounter = false) {
     try { url = new URL(v); } catch (e) { throw new Error(t('err.invalid')); }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(t('err.invalid'));
     var host = url.hostname.toLowerCase().replace(/^www\\./, '');
-    if (HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
+    var pages = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\\.github\\.io$/.test(url.hostname);
+    if (!pages && HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
     if (url.username || url.password || url.port) throw new Error(t('err.invalid'));
     if (host === 'github.com') {
       var repoPath = /^\\/[^/]+\\/[^/]+(?:\\/|$)/.test(url.pathname);
@@ -773,6 +786,7 @@ function landingPage(prefix, version, hasCounter = false) {
   }
 
   function modeFor(href) {
+    if (/\\.github\\.io\\//i.test(href)) return 'pages';
     if (/\\/releases\\/(?:latest\\/)?download\\//.test(href)) return 'asset';
     if (/\\/archive\\//.test(href)) return 'archive';
     if (/(?:raw\\.githubusercontent\\.com|\\/blob\\/|\\/raw\\/)/.test(href)) return 'raw';
@@ -1037,6 +1051,7 @@ ul.supported li{margin:4px 0}
     <div class="error-card">
       <h2>\u652F\u6301\u7684\u94FE\u63A5</h2>
       <ul class="supported">
+        <li>username.github.io/project/ (GitHub Pages)</li>
         <li>github.com/USER \uFF08\u4F5C\u8005 / \u7EC4\u7EC7\u4E3B\u9875\uFF0C\u652F\u6301 ?tab=repositories \u7B49\u6807\u7B7E\u9875\uFF09</li>
         <li>github.com/OWNER/REPO/releases/download/TAG/FILE</li>
         <li>github.com/OWNER/REPO/archive/refs/heads/BRANCH.zip</li>
@@ -1504,6 +1519,118 @@ async function repositoryPage(request, href, config, fetcher = fetch) {
 }
 __name(repositoryPage, "repositoryPage");
 
+// src/github-pages.js
+var preferences = `<script>(() => {
+  for (const key of ['localStorage', 'sessionStorage']) {
+    const values = new Map();
+    Object.defineProperty(window, key, { value: {
+      get length() { return values.size; },
+      key(i) { return Array.from(values.keys())[i] ?? null; },
+      getItem(k) { return values.get(String(k)) ?? null; },
+      setItem(k, v) { values.set(String(k), String(v)); },
+      removeItem(k) { values.delete(String(k)); },
+      clear() { values.clear(); }
+    }});
+  }
+})();<\/script>`;
+function pagesLink(value, base, config, navigation = false) {
+  if (!value || value.startsWith("#")) return value;
+  const url = URL.parse(value.replaceAll("&amp;", "&"), base);
+  if (!url || !["https:", "http:"].includes(url.protocol)) return value;
+  const parsed = parseTarget(url.href, config);
+  if (parsed.ok && (parsed.target.mode === "pages" || navigation && parsed.target.host === "github.com" && parsed.target.mode !== "git")) {
+    return config.prefix + parsed.target.href + url.hash;
+  }
+  return value;
+}
+__name(pagesLink, "pagesLink");
+function pagesCss(css, base, config) {
+  return css.replace(
+    /(url\(\s*|@import\s+)(["']?)((?:https?:)?\/[^\s"'()]*)\2/gi,
+    (match, start, quote, path) => start + quote + pagesLink(path, base, config) + quote
+  );
+}
+__name(pagesCss, "pagesCss");
+function rewritePage(response, href, config) {
+  let base = href;
+  let style = "";
+  const rewrite = /* @__PURE__ */ __name((value) => pagesLink(value, base, config), "rewrite");
+  return new HTMLRewriter().on("head", { element(el) {
+    el.prepend(preferences, { html: true });
+  } }).on("base[href]", { element(el) {
+    const url = URL.parse(el.getAttribute("href"), base);
+    if (url && url.origin === new URL(href).origin) {
+      base = url.href;
+      el.setAttribute("href", rewrite(base));
+    } else el.remove();
+  } }).on("meta[http-equiv]", { element(el) {
+    if (/^(refresh|content-security-policy)$/i.test(el.getAttribute("http-equiv"))) el.remove();
+  } }).on("[href]:not(base),[src],[poster]", { element(el) {
+    const nav = el.tagName === "a" || el.tagName === "area";
+    if (nav) el.setAttribute("rel", "noopener noreferrer");
+    for (const attr of ["href", "src", "poster"]) {
+      const value = el.getAttribute(attr);
+      if (value) el.setAttribute(attr, pagesLink(value, base, config, nav));
+    }
+  } }).on("[srcset]", { element(el) {
+    const value = el.getAttribute("srcset");
+    if (!value.includes("data:")) el.setAttribute("srcset", value.replace(
+      /(^|,\s*)([^\s,]+)/g,
+      (_, separator, path) => separator + rewrite(path)
+    ));
+  } }).on("[style]", { element(el) {
+    el.setAttribute("style", pagesCss(el.getAttribute("style"), base, config));
+  } }).on("style", { text(chunk) {
+    style += chunk.text;
+    if (!chunk.lastInTextNode) return chunk.remove();
+    chunk.replace(pagesCss(style, base, config), { html: true });
+    style = "";
+  } }).transform(response);
+}
+__name(rewritePage, "rewritePage");
+async function pagesSite(request, href, config, fetcher = fetch) {
+  const { method } = request;
+  if (!["GET", "HEAD"].includes(method)) return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+  if (request.headers.has("service-worker")) return new Response(null, { status: 403 });
+  const incoming = new URL(request.url);
+  if (new URL(href).pathname === "/" && !incoming.pathname.endsWith("/")) {
+    return new Response(null, { status: 302, headers: { location: config.prefix + href } });
+  }
+  const headers2 = new Headers({ "user-agent": "gh-proxy-next" });
+  if (request.headers.has("range")) headers2.set("range", request.headers.get("range"));
+  const upstream = await fetcher(href, { method, headers: headers2, redirect: "manual" });
+  if (upstream.status >= 300 && upstream.status < 400) {
+    const location = upstream.headers.get("location");
+    const url = location && URL.parse(location, href);
+    const parsed = url && parseTarget(url.href, config);
+    if (!parsed?.ok || parsed.target.mode !== "pages" || parsed.target.host !== new URL(href).hostname) {
+      return new Response("Unsupported GitHub Pages redirect", { status: 502 });
+    }
+    return new Response(null, { status: 302, headers: { location: config.prefix + parsed.target.href + url.hash } });
+  }
+  const type = upstream.headers.get("content-type") || "application/octet-stream";
+  const output = new Headers({
+    "content-type": type,
+    "cache-control": upstream.status === 200 ? "public, max-age=300" : "no-store",
+    "access-control-allow-origin": "*",
+    "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff",
+    "content-security-policy": `sandbox allow-scripts allow-popups allow-downloads; base-uri ${incoming.origin}; form-action 'none'; frame-ancestors 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; connect-src ${incoming.origin}; script-src 'unsafe-inline' ${incoming.origin} https:`
+  });
+  for (const key of ["content-range", "accept-ranges", "content-disposition"]) {
+    if (upstream.headers.has(key)) output.set(key, upstream.headers.get(key));
+  }
+  const response = new Response(upstream.body, { status: upstream.status, headers: output });
+  if (method === "HEAD" || upstream.status === 206) return response;
+  if (/^text\/html\b/i.test(type)) return rewritePage(response, href, config);
+  if (/^text\/css\b/i.test(type)) return new Response(pagesCss(await response.text(), href, config), {
+    status: response.status,
+    headers: output
+  });
+  return response;
+}
+__name(pagesSite, "pagesSite");
+
 // src/proxy.js
 var REDIRECT_STATUS = /* @__PURE__ */ new Set([301, 302, 303, 307, 308]);
 var REQUEST_HEADER_ALLOWLIST = /* @__PURE__ */ new Set([
@@ -1721,7 +1848,7 @@ function describeFailure(failure) {
       return {
         status: 400,
         title: "\u8FD9\u4E2A\u57DF\u540D\u4E0D\u53D7\u652F\u6301",
-        message: "gh-proxy-next \u53EA\u4EE3\u7406 GitHub \u7684\u6587\u4EF6\u57DF\uFF1Agithub.com\u3001raw.githubusercontent.com\u3001codeload.github.com\u3001gist.githubusercontent.com\u3002"
+        message: "\u8BF7\u8F93\u5165 GitHub \u4ED3\u5E93\u3001\u6587\u4EF6\u6216 GitHub Pages\uFF08\u7528\u6237\u540D.github.io\uFF09\u7684\u94FE\u63A5\u3002"
       };
     case "webpage":
       return {
@@ -1844,6 +1971,9 @@ async function handleRequest(request, env = {}, deps = {}) {
     return fail(config, { ...described, originalUrl: parsed.href }, headOnly);
   }
   try {
+    if (parsed.target.mode === "pages") {
+      return await pagesSite(request, parsed.target.href, config, deps.fetch);
+    }
     if (parsed.target.mode === "page" || parsed.target.mode === "profile") {
       return await repositoryPage(request, parsed.target.href, config, deps.fetch);
     }

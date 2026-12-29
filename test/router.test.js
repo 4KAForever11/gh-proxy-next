@@ -205,3 +205,22 @@ test('extractRawTarget strips only the configured prefix', () => {
 
   assert.equal(extractRawTarget(new URL('https://proxy.example/other/x'), '/gh/'), null);
 });
+
+test('GitHub Pages is separate from download redirects and accepts only an owner subdomain', () => {
+  const result = parseTarget('https:/4KAForever11.github.io/rust-dns-tool/?v=1#doc/Home');
+  assert.equal(result.target.mode, 'pages');
+  assert.equal(result.target.href, 'https://4kaforever11.github.io/rust-dns-tool/?v=1');
+  assert.equal(isAllowedHost('4kaforever11.github.io'), false);
+  for (const host of ['github.io', 'a.b.github.io', 'a.github.io.example.com', 'notgithub.io',
+    'a.github.io:8888', 'user:pass@a.github.io', '-a.github.io']) {
+    assert.equal(parseTarget('https://' + host + '/').ok, false, host);
+  }
+});
+
+test('Pages whitelist checks the site owner and project independently of the query', () => {
+  const options = { whitelist: ['/Owner/Docs/'] };
+  assert.ok(parseTarget('owner.github.io/docs/assets/app.js', options).ok);
+  assert.ok(parseTarget('owner.github.io/', { whitelist: ['/Owner/'] }).ok);
+  assert.equal(parseTarget('other.github.io/docs/', options).ok, false);
+  assert.equal(parseTarget('owner.github.io/other/?q=/owner/docs/', options).ok, false);
+});
