@@ -56,6 +56,19 @@ https://你的域名/https://github.com/cli/cli/releases/download/v2.40.0/gh_2.4
 | `gist.githubusercontent.com/...` | 原样转发 |
 | `github.com/o/r.git` （`git clone` / `git fetch`） | `info/refs` + `git-upload-pack`，支持私有仓库 token |
 | `github.com/USER` | 只读作者 / 组织主页，支持 `?tab=repositories` 等标签页 |
+| `username.github.io/project/` | GitHub Pages 静态网站及站内资源 |
+
+### 浏览 GitHub Pages
+
+在静态网站的完整地址前加上代理域名和斜杠，或点击首页的 **GitHub Pages** 示例。以 [RustDNS 文档](https://4kaforever11.github.io/rust-dns-tool/) 为例，保留项目路径末尾的斜杠即可。
+
+```text
+https://gh-proxy.gdpicp.top/https://4kaforever11.github.io/rust-dns-tool/
+```
+
+支持 `用户名.github.io/` 和 `用户名.github.io/项目名/`，站内样式、脚本和图片可通过代理加载。启用 `WHITELIST` 后可按 `/用户名/` 或 `/用户名/项目名/` 放行。自定义域名和外部 CDN 不走代理。
+
+Pages 由第三方发布，脚本在隔离的沙箱中运行。请勿在页面中输入令牌或密码。语言和主题等偏好仅保留到刷新为止。表单提交、Service Worker、外部 API 和部分动态路由可能无法使用。
 
 ### 浏览公开仓库
 

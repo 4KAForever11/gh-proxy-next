@@ -170,7 +170,7 @@ export function landingPage(prefix, version, hasCounter = false) {
   <main>
     <p class="eyebrow" data-i18n="eyebrow">Cloudflare Workers · 开源</p>
     <h1 data-i18n="title">GitHub 仓库与文件加速</h1>
-    <p class="lede" data-i18n="lede">浏览公开仓库与作者主页、下载 Release 附件与源码，支持 raw 文件和 git clone。</p>
+    <p class="lede" data-i18n="lede">浏览公开仓库、作者主页和 GitHub Pages，下载 Release 附件与源码，支持 raw 文件和 git clone。</p>
 
     <form id="form" novalidate>
       <label class="sr-only" for="url">GitHub URL</label>
@@ -213,6 +213,7 @@ export function landingPage(prefix, version, hasCounter = false) {
       <div class="chips" id="chips">
         <button class="chip" type="button" data-url="https://github.com/4KAForever11/gh-proxy-next" data-i18n="examples.repo">仓库主页</button>
         <button class="chip" type="button" data-url="https://github.com/4KAForever11" data-i18n="examples.profile">作者主页</button>
+        <button class="chip" type="button" data-url="https://4kaforever11.github.io/rust-dns-tool/">GitHub Pages</button>
         <button class="chip" type="button" data-url="https://github.com/cli/cli/releases/download/v2.40.0/gh_2.40.0_windows_amd64.zip" data-i18n="examples.release">Release 附件</button>
         <button class="chip" type="button" data-url="https://github.com/octocat/Hello-World/archive/refs/heads/master.zip" data-i18n="examples.archive">源码包</button>
         <button class="chip" type="button" data-url="https://raw.githubusercontent.com/octocat/Hello-World/master/README" data-i18n="examples.raw">raw 文件</button>
@@ -271,7 +272,7 @@ export function landingPage(prefix, version, hasCounter = false) {
       followers:'关注者',repos:'公开仓库',empty:'暂无内容',zip:'下载 ZIP',
       'status.checking':'检测中','status.ok':'服务正常','status.fail':'状态未知',
       'eyebrow':'Cloudflare Workers · 开源','title':'GitHub 仓库与文件加速',
-      'lede':'浏览公开仓库与作者主页、下载 Release 附件与源码，支持 raw 文件和 git clone。',
+      'lede':'浏览公开仓库、作者主页和 GitHub Pages，下载 Release 附件与源码，支持 raw 文件和 git clone。',
       'placeholder':'https://github.com/owner/repo',
       'action.generate':'生成链接','result.ready':'加速链接已生成','action.copy':'复制','action.open':'打开',
       'result.tip':'也可以直接把它交给 aria2、curl 或浏览器下载。',
@@ -282,7 +283,7 @@ export function landingPage(prefix, version, hasCounter = false) {
       'clone.title':'命令行克隆','clone.private':'私有仓库把 token 放在代理域名前：https://TOKEN@…/https://github.com/owner/repo.git',
       'footer.based':'基于','footer.visitors':'累计访客','footer.repo':'本项目源码',
       'err.empty':'先粘贴一个 GitHub 链接。','err.invalid':'这不是一个有效的链接。',
-      'err.host':'只支持 GitHub 域名：github.com、raw.githubusercontent.com、codeload.github.com、gist.githubusercontent.com。',
+      'mode.pages':'PAGES','err.host':'请输入 GitHub 或 GitHub Pages（用户名.github.io）链接。',
       'err.page':'请粘贴公开仓库、作者主页、目录、发布页或文件链接。',
       'err.push':'不支持 push，只提供只读代理。','err.generic':'生成失败，请检查链接。',
       'copied':'已复制','copy.failed':'复制失败，请手动选择。','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
@@ -298,7 +299,7 @@ export function landingPage(prefix, version, hasCounter = false) {
       followers:'followers',repos:'public repositories',empty:'No entries',zip:'Download ZIP',
       'status.checking':'checking','status.ok':'operational','status.fail':'unknown',
       'eyebrow':'Cloudflare Workers · open source','title':'GitHub repository & file proxy',
-      'lede':'Browse public repositories and profiles, download releases and source archives, or use raw files and git clone.',
+      'lede':'Browse public repositories, profiles and GitHub Pages. Download releases, source archives and raw files, or use git clone.',
       'placeholder':'https://github.com/owner/repo',
       'action.generate':'Get link','result.ready':'Your accelerated link','action.copy':'Copy','action.open':'Open',
       'result.tip':'Paste it into aria2, curl or any browser.',
@@ -309,7 +310,7 @@ export function landingPage(prefix, version, hasCounter = false) {
       'clone.title':'Clone from the command line','clone.private':'Private repositories: put the token before the proxy host: https://TOKEN@…/https://github.com/owner/repo.git',
       'footer.based':'based on','footer.visitors':'Unique visitors','footer.repo':'Project source',
       'err.empty':'Paste a GitHub link first.','err.invalid':'That is not a valid URL.',
-      'err.host':'Only GitHub hosts are supported: github.com, raw.githubusercontent.com, codeload.github.com, gist.githubusercontent.com.',
+      'mode.pages':'PAGES','err.host':'Enter a GitHub or GitHub Pages (username.github.io) URL.',
       'err.page':'Enter a public repository, profile, directory, release or file URL.',
       'err.push':'Push is not supported; this proxy is read-only.','err.generic':'Could not build the link. Check the URL.',
       'copied':'Copied','copy.failed':'Copy failed — select it manually.','mode.asset':'RELEASE','mode.archive':'ARCHIVE','mode.raw':'RAW','mode.git':'GIT','mode.gist':'GIST','mode.other':'LINK'
@@ -363,7 +364,8 @@ export function landingPage(prefix, version, hasCounter = false) {
     try { url = new URL(v); } catch (e) { throw new Error(t('err.invalid')); }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error(t('err.invalid'));
     var host = url.hostname.toLowerCase().replace(/^www\\./, '');
-    if (HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
+    var pages = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\\.github\\.io$/.test(url.hostname);
+    if (!pages && HOSTS.indexOf(host) === -1) throw new Error(t('err.host'));
     if (url.username || url.password || url.port) throw new Error(t('err.invalid'));
     if (host === 'github.com') {
       var repoPath = /^\\/[^/]+\\/[^/]+(?:\\/|$)/.test(url.pathname);
@@ -374,6 +376,7 @@ export function landingPage(prefix, version, hasCounter = false) {
   }
 
   function modeFor(href) {
+    if (/\\.github\\.io\\//i.test(href)) return 'pages';
     if (/\\/releases\\/(?:latest\\/)?download\\//.test(href)) return 'asset';
     if (/\\/archive\\//.test(href)) return 'archive';
     if (/(?:raw\\.githubusercontent\\.com|\\/blob\\/|\\/raw\\/)/.test(href)) return 'raw';
@@ -645,6 +648,7 @@ ul.supported li{margin:4px 0}
     <div class="error-card">
       <h2>支持的链接</h2>
       <ul class="supported">
+        <li>username.github.io/project/ (GitHub Pages)</li>
         <li>github.com/USER （作者 / 组织主页，支持 ?tab=repositories 等标签页）</li>
         <li>github.com/OWNER/REPO/releases/download/TAG/FILE</li>
         <li>github.com/OWNER/REPO/archive/refs/heads/BRANCH.zip</li>

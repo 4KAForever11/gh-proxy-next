@@ -56,6 +56,19 @@ In the examples below, `o` is the owner and `r` is the repository name.
 | `gist.githubusercontent.com/...` | Forwards the request directly |
 | `github.com/o/r.git` for `git clone` or `git fetch` | Uses `info/refs` and `git-upload-pack`. Private repositories can use token authentication. |
 | `github.com/USER` | Read-only user or organization profile, including tabs such as `?tab=repositories` |
+| `username.github.io/project/` | GitHub Pages sites and their static assets |
+
+### Browse GitHub Pages
+
+Prefix the full site URL with the proxy domain and a slash, or select **GitHub Pages** on the home page. Keep the trailing slash in a project URL, as in this [RustDNS documentation](https://4kaforever11.github.io/rust-dns-tool/) example.
+
+```text
+https://gh-proxy.gdpicp.top/https://4kaforever11.github.io/rust-dns-tool/
+```
+
+The proxy supports `username.github.io/` and `username.github.io/project/`, including stylesheets, scripts and images. When using `WHITELIST`, specify `/username/` or `/username/project/`. Custom domains and external CDNs are outside the proxy.
+
+Pages sites contain third-party content. Scripts run in a sandbox with temporary preferences that reset on reload. Keep tokens and passwords out of these pages. Form submissions, service workers, external APIs and some dynamic routes may be unavailable.
 
 ### Browse public repositories
 

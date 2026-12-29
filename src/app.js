@@ -14,6 +14,7 @@ import { readConfig } from './config.js';
 import { overview } from './overview.js';
 import { recordVisit } from './visitors.js';
 import { repositoryPage, staticAsset } from './web.js';
+import { pagesSite } from './github-pages.js';
 import { extractRawTarget, parseTarget } from './router.js';
 import { proxyTarget, ProxyError } from './proxy.js';
 import { errorPage, htmlResponse, jsonResponse, landingPage } from './pages.js';
@@ -67,7 +68,7 @@ function describeFailure(failure) {
         status: 400,
         title: '这个域名不受支持',
         message:
-          'gh-proxy-next 只代理 GitHub 的文件域：github.com、raw.githubusercontent.com、codeload.github.com、gist.githubusercontent.com。',
+          '请输入 GitHub 仓库、文件或 GitHub Pages（用户名.github.io）的链接。',
       };
     case 'webpage':
       return {
@@ -217,6 +218,9 @@ export async function handleRequest(request, env = {}, deps = {}) {
   }
 
   try {
+    if (parsed.target.mode === 'pages') {
+      return await pagesSite(request, parsed.target.href, config, deps.fetch);
+    }
     if (parsed.target.mode === 'page' || parsed.target.mode === 'profile') {
       return await repositoryPage(request, parsed.target.href, config, deps.fetch);
     }
